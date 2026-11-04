@@ -1,0 +1,125 @@
+import React from 'react';
+import { MetricEvaluation } from '../types/speech';
+import { Clock, Gauge, MessageSquareX, Repeat, PauseCircle, Activity, CheckCircle2, AlertCircle, AlertTriangle } from 'lucide-react';
+
+interface MetricCardProps {
+  metric: MetricEvaluation;
+  showDetails?: boolean;
+  onInspect?: () => void;
+  inspectLabel?: string;
+}
+
+export const MetricCard: React.FC<MetricCardProps> = ({
+  metric,
+  showDetails = false,
+  onInspect,
+  inspectLabel,
+}) => {
+  // Select icon
+  const getIcon = () => {
+    switch (metric.id) {
+      case 'duration':
+        return <Clock className="w-4 h-4" />;
+      case 'pace':
+        return <Gauge className="w-4 h-4" />;
+      case 'fillers':
+        return <MessageSquareX className="w-4 h-4" />;
+      case 'repetition':
+        return <Repeat className="w-4 h-4" />;
+      case 'pauses':
+        return <PauseCircle className="w-4 h-4" />;
+      case 'vocal_variation':
+        return <Activity className="w-4 h-4" />;
+      default:
+        return <Activity className="w-4 h-4" />;
+    }
+  };
+
+  // Color config
+  const statusStyles = {
+    green: {
+      border: 'border-emerald-200 dark:border-emerald-900/60',
+      bg: 'bg-emerald-50/40 dark:bg-emerald-950/20',
+      badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800',
+      iconText: 'text-emerald-600 dark:text-emerald-400',
+      statusIcon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
+      label: 'On target',
+    },
+    amber: {
+      border: 'border-amber-200 dark:border-amber-900/60',
+      bg: 'bg-amber-50/40 dark:bg-amber-950/20',
+      badge: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border-amber-300 dark:border-amber-800',
+      iconText: 'text-amber-600 dark:text-amber-400',
+      statusIcon: <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
+      label: 'Needs adjustment',
+    },
+    red: {
+      border: 'border-rose-200 dark:border-rose-900/60',
+      bg: 'bg-rose-50/40 dark:bg-rose-950/20',
+      badge: 'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300 border-rose-300 dark:border-rose-800',
+      iconText: 'text-rose-600 dark:text-rose-400',
+      statusIcon: <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />,
+      label: 'Needs attention',
+    },
+  }[metric.status];
+
+  return (
+    <div
+      className={`relative rounded-2xl p-4 md:p-5 border bg-white dark:bg-stone-900 shadow-sm transition-all duration-200 flex flex-col justify-between ${statusStyles.border} ${statusStyles.bg}`}
+    >
+      <div>
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <div className="flex items-center gap-2">
+            <div className={`p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 ${statusStyles.iconText}`}>
+              {getIcon()}
+            </div>
+            <h4 className="text-sm font-semibold text-stone-700 dark:text-stone-300">
+              {metric.name}
+            </h4>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-full border ${statusStyles.badge}`}
+          >
+            {statusStyles.statusIcon}
+            <span>{statusStyles.label}</span>
+          </span>
+        </div>
+
+        {/* Main value & target display */}
+        <div className="mt-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-50">
+              {metric.valueDisplay}
+            </span>
+            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+              Target: <strong className="font-semibold text-stone-700 dark:text-stone-300">{metric.targetDisplay}</strong>
+            </span>
+          </div>
+
+          <p className="mt-1 text-xs font-medium text-stone-600 dark:text-stone-400">
+            {metric.feedbackLabel}
+          </p>
+        </div>
+
+        {/* Detailed explanation (revealed when 'See details' is toggled) */}
+        {showDetails && (
+          <div className="mt-3 pt-3 border-t border-stone-200/60 dark:border-stone-800/80 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+            {metric.details}
+          </div>
+        )}
+      </div>
+
+      {onInspect && (
+        <div className="mt-3 pt-2.5 border-t border-stone-200/40 dark:border-stone-800/50">
+          <button
+            type="button"
+            onClick={onInspect}
+            className="w-full py-1 px-2.5 rounded-lg bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <span>{inspectLabel || 'Inspect words'}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

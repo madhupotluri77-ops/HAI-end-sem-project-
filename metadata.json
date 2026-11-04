@@ -1,0 +1,8 @@
+{
+  "name": "SpeakSharp",
+  "description": "AI Speech Coach for students practising presentations with verbatim analysis, rhythm & pause tracking, and actionable feedback.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
