@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, Component } from 'react';
 import {
   TalkTypeId,
+  StudyGroup,
   SpeechAttempt,
   CoachingTip,
   ClarityAnalysis,
   PersonalizedFeedback,
+  QuestionnaireAnswers,
+  ErrorNotice,
 } from './types/speech';
 import { TALK_TYPE_CONFIGS, buildEffectiveTalkConfig } from './config/talkTypes';
 import { Navbar } from './components/Navbar';
@@ -12,15 +15,76 @@ import { SetupScreen } from './components/SetupScreen';
 import { RecordScreen } from './components/RecordScreen';
 import { DashboardScreen } from './components/DashboardScreen';
 import { ProgressScreen } from './components/ProgressScreen';
+import { CreatorDashboard } from './components/CreatorDashboard';
 import { AudioUploader } from './components/AudioUploader';
+import {
+  PresentationRoomCanvas,
+  RoomStation,
+} from './components/PresentationRoomCanvas';
 import { analyzeAudioBlob, blobToBase64 } from './utils/audioAnalysis';
 import { analyzeTranscriptText } from './utils/textAnalysis';
 import { computeSpeechScores } from './utils/scoreCalculator';
 import { createDemoSessions, createDemoAudioBlob } from './utils/demoData';
 
-const STORAGE_KEY = 'speaksharp_attempts_v1';
+class ErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return {
+      hasError: true,
+      message: error?.message || 'An unexpected display error occurred.',
+    };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-stone-950 p-6">
+          <div className="max-w-md w-full bg-white dark:bg-stone-900 rounded-3xl p-7 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-4">
+            <h2 className="text-xl font-extrabold text-stone-900 dark:text-stone-100">
+              Something went wrong
+            </h2>
+            <p className="text-xs text-stone-600 dark:text-stone-400">
+              {this.state.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, message: '' })}
+              className="px-5 py-2.5 rounded-full bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+            >
+              Return to SpeakSharp
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+class StructuredAnalysisError extends Error {
+  notice: ErrorNotice;
+  constructor(notice: ErrorNotice) {
+    super(notice.whatHappened);
+    this.notice = notice;
+  }
+}
 
 export default function App() {
+  const [mode, setMode] = useState<'student' | 'creator'>('student');
+  // Student session token held strictly in React memory (never localStorage/sessionStorage)
+  const studentTokenRef = useRef<string | null>(null);
+  const tokenParticipantRef = useRef<string>('');
+
+  // Student session identity & settings
+  const [participantId, setParticipantId] = useState<string>('');
+  const [studyGroup, setStudyGroup] = useState<StudyGroup>('Coach');
   const [selectedTalkType, setSelectedTalkType] = useState<TalkTypeId>('pitch');
   const [targetDurationSeconds, setTargetDurationSeconds] = useState<number>(
     TALK_TYPE_CONFIGS.pitch.targetDurationSeconds
@@ -29,19 +93,23 @@ export default function App() {
     'setup' | 'record' | 'dashboard' | 'progress'
   >('setup');
 
-  // Speech attempts state
+  // Strict per-student in-memory attempts (never loaded from cross-student localStorage)
   const [attempts, setAttempts] = useState<SpeechAttempt[]>([]);
   const [currentAttempt, setCurrentAttempt] = useState<SpeechAttempt | null>(null);
 
   // Analysis state
   const [isAnalysing, setIsAnalysing] = useState(false);
   const [analysisStage, setAnalysisStage] = useState('');
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [analysisError, setAnalysisError] = useState<ErrorNotice | null>(null);
 
   // Audio Upload Modal
   const [isUploadOpen, setIsUploadOpen] = useState(false);
 
-  // Dark mode
+  // 3D Presentation Room Explorer & camera station state
+  const [isRoomExplorer, setIsRoomExplorer] = useState(false);
+  const [manualRoomStation, setManualRoomStation] = useState<RoomStation | null>(null);
+
+  // Dark mode preference (UI theme only)
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       const stored = localStorage.getItem('speaksharp_dark_mode');
@@ -52,7 +120,6 @@ export default function App() {
     }
   });
 
-  // Apply dark mode class to root document
   useEffect(() => {
     try {
       if (isDarkMode) {
@@ -67,47 +134,131 @@ export default function App() {
     }
   }, [isDarkMode]);
 
-  // Load saved attempts on initial mount
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setAttempts(parsed);
-          setCurrentAttempt(parsed[parsed.length - 1]);
-        }
-      }
-    } catch (err) {
-      console.warn('Could not load saved attempts:', err);
-    }
-  }, []);
-
   const handleSelectTalkType = (typeId: TalkTypeId) => {
     setSelectedTalkType(typeId);
     setTargetDurationSeconds(TALK_TYPE_CONFIGS[typeId].targetDurationSeconds);
   };
 
-  // Save attempts to localStorage with try/catch
-  const saveAttempts = (newAttempts: SpeechAttempt[]) => {
-    setAttempts(newAttempts);
+  /**
+   * Changing Student ID clears any previous student's visible attempts & session token
+   * so each student strictly sees only their own practice data.
+   */
+  const handleChangeParticipantId = (nextId: string) => {
+    setParticipantId(nextId);
+    const normalizedNext = nextId.trim().toLowerCase();
+    const normalizedActive = tokenParticipantRef.current.trim().toLowerCase();
+
+    if (normalizedActive && normalizedNext !== normalizedActive) {
+      studentTokenRef.current = null;
+      tokenParticipantRef.current = '';
+      if (attempts.length > 0 || currentAttempt !== null) {
+        setAttempts([]);
+        setCurrentAttempt(null);
+      }
+    }
+  };
+
+  /**
+   * Mints or reuses an in-memory server-signed Student session Bearer token.
+   */
+  const ensureStudentSession = async (pid: string): Promise<string | null> => {
+    const cleanPid = pid.trim() || 'Unassigned';
+    if (
+      studentTokenRef.current &&
+      tokenParticipantRef.current.trim().toLowerCase() === cleanPid.toLowerCase()
+    ) {
+      return studentTokenRef.current;
+    }
+
     try {
-      const sanitized = newAttempts.map((att) => ({
-        ...att,
-        audioUrl: att.isDemo ? undefined : att.audioUrl,
-      }));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
+      const res = await fetch('/api/student/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participantId: cleanPid }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.token) {
+        studentTokenRef.current = data.token;
+        tokenParticipantRef.current = cleanPid;
+        return data.token;
+      }
     } catch (err) {
-      console.warn('Failed to save attempts to localStorage:', err);
+      console.warn('Could not initialize student session token:', err);
+    }
+    return null;
+  };
+
+  const persistAttemptToServer = async (
+    attempt: SpeechAttempt,
+    pid: string
+  ): Promise<SpeechAttempt> => {
+    const token = await ensureStudentSession(pid);
+    if (!token) return attempt;
+
+    try {
+      const { audioUrl: _blobUrl, ...serializable } = attempt;
+      const res = await fetch('/api/attempts', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(serializable),
+      });
+
+      if (!res.ok) {
+        return attempt;
+      }
+
+      const data = await res.json();
+      if (data?.attempt) {
+        return {
+          ...data.attempt,
+          audioUrl: attempt.audioUrl,
+        } as SpeechAttempt;
+      }
+    } catch (err) {
+      console.warn('Failed to persist attempt to server store:', err);
+    }
+    return attempt;
+  };
+
+  const handleSaveQuestionnaire = async (
+    attemptId: string,
+    answers: QuestionnaireAnswers
+  ) => {
+    setAttempts((prev) =>
+      prev.map((a) => (a.id === attemptId ? { ...a, questionnaire: answers } : a))
+    );
+    setCurrentAttempt((prev) =>
+      prev && prev.id === attemptId ? { ...prev, questionnaire: answers } : prev
+    );
+
+    const token = studentTokenRef.current;
+    if (!token) return;
+
+    try {
+      await fetch(`/api/attempts/${encodeURIComponent(attemptId)}/questionnaire`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(answers),
+      });
+    } catch (err) {
+      console.warn('Could not sync questionnaire answers to server:', err);
     }
   };
 
   /**
    * Main speech processing pipeline:
-   * 1. Decode audio & calculate pauses (>=0.5s), pitch, loudness, and vocal emphasis
-   * 2. Send audio to Gemini for verbatim transcript
+   * 1. Decode audio & verify non-silent speech signal
+   * 2. Send audio to server-side Gemini for verbatim transcript (with slow-network timeout detection)
    * 3. Calculate all metrics & scores in code
-   * 4. Request Gemini coaching tips + personalized feedback AND Speech Clarity & Pronunciation analysis
+   * 4. Request Gemini coaching tips + personalized feedback AND Speech Clarity analysis
+   * 5. Persist strictly under current student's server session
    */
   const handleProcessAudio = async (audioBlob: Blob) => {
     setIsAnalysing(true);
@@ -116,46 +267,109 @@ export default function App() {
 
     const audioUrl = URL.createObjectURL(audioBlob);
     const talkConfig = buildEffectiveTalkConfig(selectedTalkType, targetDurationSeconds);
+    const activePid = participantId.trim() || 'Student';
 
     try {
       // Step 1: Decode audio waveform, pauses & vocal variation
       setAnalysisStage('Measuring rhythm, pauses (0.5s+), pitch & vocal emphasis...');
-      const audioMetrics = await analyzeAudioBlob(audioBlob);
+      let audioMetrics;
+      try {
+        audioMetrics = await analyzeAudioBlob(audioBlob);
+      } catch {
+        throw new StructuredAnalysisError({
+          kind: 'no_audio_detected',
+          title: 'Could Not Read Audio',
+          whatHappened: 'The recorded or uploaded audio could not be decoded.',
+          nextStep:
+            'Please try recording again or upload a standard MP3, WAV, M4A, or WebM audio file.',
+        });
+      }
 
-      // Step 2: Gemini verbatim transcription
+      if (audioMetrics.durationSeconds < 0.6 || audioMetrics.maxRms < 0.008) {
+        throw new StructuredAnalysisError({
+          kind: 'no_audio_detected',
+          title: 'No Audio Detected',
+          whatHappened:
+            'Your recording was silent or too brief for speech analysis.',
+          nextStep:
+            'Check that your microphone is unmuted, speak clearly close to the mic for at least a few seconds, or try the Demo Session.',
+        });
+      }
+
+      // Step 2: Gemini verbatim transcription with 45s timeout for slow network detection
       setAnalysisStage('Transcribing spoken audio verbatim with Gemini...');
       const base64Audio = await blobToBase64(audioBlob);
       const mimeType = audioBlob.type || 'audio/webm';
 
       let transcript = '';
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+
       try {
         const response = await fetch('/api/transcribe', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
           body: JSON.stringify({
             audioBase64: base64Audio,
             mimeType,
           }),
         });
 
+        clearTimeout(timeoutId);
+
         if (!response.ok) {
           const errData = await response.json().catch(() => ({}));
-          throw new Error(errData.error || `Server returned ${response.status}`);
+          throw new StructuredAnalysisError({
+            kind: 'transcription_failed',
+            title: 'Transcription Failed',
+            whatHappened:
+              errData.error || `The transcription service returned status ${response.status}.`,
+            nextStep:
+              'Please wait a moment and try recording again, or click Try Demo Session Instead below.',
+          });
         }
 
         const data = await response.json();
         transcript = data.transcript || '';
       } catch (transcribeErr: any) {
-        console.warn('Transcription error:', transcribeErr);
-        throw new Error(
-          `Transcription service notice: ${transcribeErr.message || 'Could not connect to Gemini'}. Please ensure GEMINI_API_KEY is configured in Secrets or test with the Demo Session.`
-        );
+        clearTimeout(timeoutId);
+        if (transcribeErr instanceof StructuredAnalysisError) {
+          throw transcribeErr;
+        }
+        if (
+          transcribeErr?.name === 'AbortError' ||
+          transcribeErr?.message?.toLowerCase().includes('network') ||
+          transcribeErr?.message?.toLowerCase().includes('failed to fetch')
+        ) {
+          throw new StructuredAnalysisError({
+            kind: 'slow_network',
+            title: 'Slow or Unstable Network',
+            whatHappened:
+              'Uploading or transcribing your audio took too long or lost connection.',
+            nextStep:
+              'Check your internet connection, try a shorter recording, or use Try Demo Session Instead.',
+          });
+        }
+        throw new StructuredAnalysisError({
+          kind: 'transcription_failed',
+          title: 'Transcription Failed',
+          whatHappened:
+            transcribeErr?.message || 'Could not reach the transcription service.',
+          nextStep:
+            'Please try again in a few seconds or test the app with Try Demo Session Instead.',
+        });
       }
 
       if (!transcript || transcript.trim().length === 0) {
-        throw new Error(
-          'No spoken words were detected in this audio recording. Please try speaking closer to the microphone.'
-        );
+        throw new StructuredAnalysisError({
+          kind: 'no_audio_detected',
+          title: 'No Speech Detected',
+          whatHappened:
+            'Gemini did not detect any spoken words in this recording.',
+          nextStep:
+            'Move closer to your microphone, speak clearly, and record again — or try the Demo Session.',
+        });
       }
 
       // Step 3: Compute repeatable metrics in code
@@ -286,9 +500,11 @@ export default function App() {
           errJson.error || 'Speech clarity analysis service returned an error.';
       }
 
-      const newAttempt: SpeechAttempt = {
+      const localAttempt: SpeechAttempt = {
         id: `attempt-${Date.now()}`,
-        attemptNumber: attempts.length + 1,
+        participantId: activePid,
+        group: studyGroup,
+        attemptNumber: attempts.filter((a) => !a.isDemo).length + 1,
         timestamp: Date.now(),
         talkTypeId: selectedTalkType,
         targetDurationSeconds: talkConfig.targetDurationSeconds,
@@ -330,27 +546,43 @@ export default function App() {
         personalizedFeedback,
       };
 
-      const updated = [...attempts, newAttempt];
-      saveAttempts(updated);
-      setCurrentAttempt(newAttempt);
+      const savedAttempt = await persistAttemptToServer(localAttempt, activePid);
+      setAttempts((prev) => [...prev, savedAttempt]);
+      setCurrentAttempt(savedAttempt);
       setIsAnalysing(false);
       setCurrentScreen('dashboard');
     } catch (err: any) {
       console.error('Speech analysis failed:', err);
-      setAnalysisError(
-        err.message || 'An unexpected error occurred while processing the speech.'
-      );
+      if (err instanceof StructuredAnalysisError) {
+        setAnalysisError(err.notice);
+      } else {
+        setAnalysisError({
+          kind: 'general',
+          title: 'Analysis Failed',
+          whatHappened:
+            err?.message || 'An unexpected error occurred while processing the speech.',
+          nextStep:
+            'Please try recording again or use Try Demo Session Instead.',
+        });
+      }
       setIsAnalysing(false);
     }
   };
 
   /**
-   * Loads realistic demo data so the app can be demonstrated without a mic
+   * Loads realistic demo data for the active student without needing a microphone
    */
   const handleTryDemo = async () => {
+    setAnalysisError(null);
     setSelectedTalkType('pitch');
     setTargetDurationSeconds(TALK_TYPE_CONFIGS.pitch.targetDurationSeconds);
-    const demoSessions = createDemoSessions();
+
+    const demoPid = participantId.trim() || 'Demo-Student';
+    if (!participantId.trim()) {
+      setParticipantId(demoPid);
+    }
+
+    const demoSessions = createDemoSessions(demoPid, studyGroup);
 
     try {
       const demoUrl = await createDemoAudioBlob(demoSessions[1].audioDuration);
@@ -359,8 +591,12 @@ export default function App() {
       console.warn('Demo audio synthesis skipped:', err);
     }
 
-    saveAttempts(demoSessions);
-    setCurrentAttempt(demoSessions[demoSessions.length - 1]);
+    const saved1 = await persistAttemptToServer(demoSessions[0], demoPid);
+    const saved2 = await persistAttemptToServer(demoSessions[1], demoPid);
+    const synced = [saved1, saved2];
+
+    setAttempts(synced);
+    setCurrentAttempt(synced[synced.length - 1]);
     setCurrentScreen('dashboard');
   };
 
@@ -369,87 +605,206 @@ export default function App() {
     targetDurationSeconds
   );
 
+  const isDemoActive =
+    Boolean(currentAttempt?.isDemo) || attempts.some((a) => a.isDemo);
+
+  // Derive 3D room camera station from active app screen unless user picks a preset in Explorer mode
+  const autoStation: RoomStation =
+    mode === 'creator'
+      ? 'booth'
+      : currentScreen === 'record'
+      ? 'podium'
+      : currentScreen === 'dashboard'
+      ? 'balcony'
+      : currentScreen === 'progress'
+      ? 'panorama'
+      : 'lobby';
+
+  const activeStation = manualRoomStation ?? autoStation;
+
+  const stageLabel =
+    mode === 'creator'
+      ? 'Control Booth Overview'
+      : currentScreen === 'record'
+      ? isAnalysing
+        ? 'Analysing Speech...'
+        : 'On Stage · Speaker Podium'
+      : currentScreen === 'dashboard'
+      ? 'Coach Balcony Review'
+      : currentScreen === 'progress'
+      ? 'Auditorium Progress'
+      : 'Welcome to Presentation Room';
+
+  const handleNavigateScreen = (
+    next: 'setup' | 'record' | 'dashboard' | 'progress'
+  ) => {
+    setManualRoomStation(null);
+    setIsRoomExplorer(false);
+    setCurrentScreen(next);
+  };
+
+  const handleSwitchMode = (nextMode: 'student' | 'creator') => {
+    setManualRoomStation(null);
+    setIsRoomExplorer(false);
+    setMode(nextMode);
+  };
+
   return (
-    <div className="min-h-screen flex flex-col bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 transition-colors">
-      {/* Navigation header */}
-      <Navbar
-        currentScreen={currentScreen}
-        onNavigate={setCurrentScreen}
-        activeTalkConfig={activeTalkConfig}
-        hasAttempts={attempts.length > 0}
-        isDarkMode={isDarkMode}
-        onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
-      />
+    <ErrorBoundary>
+      <div className="relative min-h-screen flex flex-col bg-transparent text-stone-900 dark:text-stone-100 transition-colors">
+        {/* Interactive 3D Presentation Room Background */}
+        <PresentationRoomCanvas
+          station={activeStation}
+          talkName={activeTalkConfig.name}
+          stageLabel={stageLabel}
+          isRecording={mode === 'student' && currentScreen === 'record'}
+          isDarkMode={isDarkMode}
+          isExplorerMode={isRoomExplorer}
+          onSelectStation={(nextStation) => setManualRoomStation(nextStation)}
+          onExitExplorer={() => {
+            setIsRoomExplorer(false);
+            setManualRoomStation(null);
+          }}
+        />
 
-      {/* Main Content Area */}
-      <main className="flex-1 pb-16">
-        {currentScreen === 'setup' && (
-          <SetupScreen
-            selectedTalkType={selectedTalkType}
-            onSelectTalkType={handleSelectTalkType}
-            targetDurationSeconds={targetDurationSeconds}
-            onChangeTargetDuration={setTargetDurationSeconds}
-            onStartRecording={() => setCurrentScreen('record')}
-            onOpenUpload={() => setIsUploadOpen(true)}
-            onTryDemo={handleTryDemo}
-          />
-        )}
+        {/* Navigation header */}
+        <Navbar
+          mode={mode}
+          onSwitchMode={handleSwitchMode}
+          currentScreen={currentScreen}
+          onNavigate={handleNavigateScreen}
+          activeTalkConfig={activeTalkConfig}
+          hasAttempts={attempts.length > 0}
+          participantId={participantId}
+          studyGroup={studyGroup}
+          isDemoActive={isDemoActive}
+          isDarkMode={isDarkMode}
+          onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
+          isRoomExplorer={isRoomExplorer}
+          onToggleRoomExplorer={() => {
+            setIsRoomExplorer((prev) => {
+              if (prev) setManualRoomStation(null);
+              return !prev;
+            });
+          }}
+        />
 
-        {currentScreen === 'record' && (
-          <RecordScreen
-            talkConfig={activeTalkConfig}
-            onRecordingComplete={handleProcessAudio}
-            onCancel={() => setCurrentScreen('setup')}
-            isAnalysing={isAnalysing}
-            analysisStage={analysisStage}
-            analysisError={analysisError}
-            onClearError={() => setAnalysisError(null)}
-          />
-        )}
+        {/* Main Content Area (fades away cleanly when exploring the 3D room) */}
+        <main
+          className={`relative z-10 flex-1 pb-16 transition-opacity duration-300 ${
+            isRoomExplorer ? 'opacity-0 pointer-events-none select-none' : 'opacity-100'
+          }`}
+        >
+          {mode === 'creator' ? (
+            <CreatorDashboard onBackToStudent={() => handleSwitchMode('student')} />
+          ) : (
+            <>
+              {currentScreen === 'setup' && (
+                <SetupScreen
+                  participantId={participantId}
+                  onChangeParticipantId={handleChangeParticipantId}
+                  studyGroup={studyGroup}
+                  onChangeStudyGroup={setStudyGroup}
+                  selectedTalkType={selectedTalkType}
+                  onSelectTalkType={handleSelectTalkType}
+                  targetDurationSeconds={targetDurationSeconds}
+                  onChangeTargetDuration={setTargetDurationSeconds}
+                  onStartRecording={() => {
+                    setAnalysisError(null);
+                    setCurrentScreen('record');
+                  }}
+                  onOpenUpload={() => setIsUploadOpen(true)}
+                  onTryDemo={handleTryDemo}
+                />
+              )}
 
-        {currentScreen === 'dashboard' &&
-          currentAttempt &&
-          (() => {
-            const currentIdx = attempts.findIndex((a) => a.id === currentAttempt.id);
-            const previousAttempt = currentIdx > 0 ? attempts[currentIdx - 1] : null;
+              {currentScreen === 'record' && (
+                <RecordScreen
+                  participantId={participantId}
+                  talkConfig={activeTalkConfig}
+                  onRecordingComplete={handleProcessAudio}
+                  onCancel={() => setCurrentScreen('setup')}
+                  onTryDemo={handleTryDemo}
+                  isAnalysing={isAnalysing}
+                  analysisStage={analysisStage}
+                  analysisError={analysisError}
+                  onClearError={() => setAnalysisError(null)}
+                />
+              )}
 
-            return (
-              <DashboardScreen
-                attempt={currentAttempt}
-                previousAttempt={previousAttempt}
-                onPracticeAgain={() => setCurrentScreen('record')}
-                onConfigureTarget={() => setCurrentScreen('setup')}
-                onViewProgress={() => setCurrentScreen('progress')}
-                attemptsCount={attempts.length}
-              />
-            );
-          })()}
+              {currentScreen === 'dashboard' &&
+                (currentAttempt ? (
+                  (() => {
+                    const currentIdx = attempts.findIndex(
+                      (a) => a.id === currentAttempt.id
+                    );
+                    const previousAttempt =
+                      currentIdx > 0 ? attempts[currentIdx - 1] : null;
 
-        {currentScreen === 'progress' && (
-          <div className="px-4 py-8">
-            <ProgressScreen
-              attempts={attempts}
-              onSelectAttempt={(att) => {
-                setCurrentAttempt(att);
-                setCurrentScreen('dashboard');
-              }}
-              onPracticeAgain={() => setCurrentScreen('record')}
-            />
-          </div>
-        )}
-      </main>
+                    return (
+                      <DashboardScreen
+                        attempt={currentAttempt}
+                        previousAttempt={previousAttempt}
+                        studyGroup={studyGroup}
+                        onSaveQuestionnaire={handleSaveQuestionnaire}
+                        onPracticeAgain={() => setCurrentScreen('record')}
+                        onConfigureTarget={() => setCurrentScreen('setup')}
+                        onViewProgress={() => setCurrentScreen('progress')}
+                        attemptsCount={attempts.length}
+                      />
+                    );
+                  })()
+                ) : (
+                  <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
+                    <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">
+                      No attempt selected yet
+                    </h2>
+                    <p className="text-sm text-stone-500 dark:text-stone-400">
+                      Record a rehearsal or try a demo session to view your evaluation.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentScreen('setup')}
+                      className="px-5 py-2.5 rounded-full bg-indigo-600 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Go to Setup
+                    </button>
+                  </div>
+                ))}
 
-      {/* Audio File Upload Modal */}
-      <AudioUploader
-        isOpen={isUploadOpen}
-        onClose={() => setIsUploadOpen(false)}
-        onAudioSelected={handleProcessAudio}
-      />
+              {currentScreen === 'progress' && (
+                <div className="px-4 py-8">
+                  <ProgressScreen
+                    attempts={attempts}
+                    participantId={participantId}
+                    onSelectAttempt={(att) => {
+                      setCurrentAttempt(att);
+                      setCurrentScreen('dashboard');
+                    }}
+                    onPracticeAgain={() => setCurrentScreen('record')}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </main>
 
-      {/* Footer */}
-      <footer className="w-full border-t border-stone-200/80 dark:border-stone-800/80 py-4 text-center text-xs text-stone-500 dark:text-stone-400 bg-stone-50 dark:bg-stone-950 transition-colors">
-        <p>Transcription, clarity review, and coaching powered by Gemini</p>
-      </footer>
-    </div>
+        {/* Audio File Upload Modal */}
+        <AudioUploader
+          isOpen={isUploadOpen}
+          onClose={() => setIsUploadOpen(false)}
+          onAudioSelected={handleProcessAudio}
+        />
+
+        {/* Footer */}
+        <footer
+          className={`relative z-10 w-full border-t border-stone-200 dark:border-stone-800 py-4 text-center text-xs text-stone-500 dark:text-stone-400 bg-stone-50/92 dark:bg-stone-950/92 transition-all duration-300 ${
+            isRoomExplorer ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
+        >
+          <p>Transcription, clarity review, and coaching powered by Gemini</p>
+        </footer>
+      </div>
+    </ErrorBoundary>
   );
 }

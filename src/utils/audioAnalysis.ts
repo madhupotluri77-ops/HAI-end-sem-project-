@@ -16,6 +16,7 @@ export interface AudioAnalysisResult {
   loudnessVariationScore: number;
   vocalEmphasisScore: number;
   waveformPeaks: number[];
+  maxRms: number;
 }
 
 function classifyPause(duration: number): PauseEvent['category'] {
@@ -257,6 +258,7 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
       loudnessVariationScore,
       vocalEmphasisScore,
       waveformPeaks,
+      maxRms: Number(maxRms.toFixed(4)),
     };
   } finally {
     if (audioCtx.state !== 'closed') {

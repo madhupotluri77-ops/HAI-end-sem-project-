@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import { TALK_TYPES_LIST, buildEffectiveTalkConfig, formatTime } from '../config/talkTypes';
-import { TalkTypeId } from '../types/speech';
+import { StudyGroup, TalkTypeId } from '../types/speech';
 import {
   Mic,
   Upload,
@@ -11,9 +11,16 @@ import {
   PauseCircle,
   ChevronDown,
   SlidersHorizontal,
+  UserCheck,
+  Lock,
+  AlertCircle,
 } from 'lucide-react';
 
 interface SetupScreenProps {
+  participantId: string;
+  onChangeParticipantId: (id: string) => void;
+  studyGroup: StudyGroup;
+  onChangeStudyGroup: (group: StudyGroup) => void;
   selectedTalkType: TalkTypeId;
   onSelectTalkType: (typeId: TalkTypeId) => void;
   targetDurationSeconds: number;
@@ -33,6 +40,10 @@ const DURATION_PRESETS = [
 ];
 
 export const SetupScreen: React.FC<SetupScreenProps> = ({
+  participantId,
+  onChangeParticipantId,
+  studyGroup,
+  onChangeStudyGroup,
   selectedTalkType,
   onSelectTalkType,
   targetDurationSeconds,
@@ -41,6 +52,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
   onOpenUpload,
   onTryDemo,
 }) => {
+  const [idValidationError, setIdValidationError] = useState<string | null>(null);
+  const idInputRef = useRef<HTMLInputElement | null>(null);
+
   const currentConfig = buildEffectiveTalkConfig(selectedTalkType, targetDurationSeconds);
 
   const mins = Math.floor(targetDurationSeconds / 60);
@@ -53,10 +67,20 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
     onChangeTargetDuration(total);
   };
 
+  const requireParticipantId = (action: () => void) => {
+    if (!participantId.trim()) {
+      setIdValidationError('Please enter your Student ID or Name first so your session stays private and organized.');
+      idInputRef.current?.focus();
+      return;
+    }
+    setIdValidationError(null);
+    action();
+  };
+
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8 sm:py-12 space-y-8 animate-in fade-in duration-300">
+    <div className="max-w-3xl mx-auto px-4 py-8 sm:py-12 space-y-7 animate-in fade-in duration-300">
       {/* Title & One-line description */}
-      <div className="text-center space-y-3">
+      <div className="text-center space-y-3 bg-white/92 dark:bg-stone-900/90 rounded-3xl px-6 py-7 border border-stone-200 dark:border-stone-800 shadow-sm">
         <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-900 text-indigo-700 dark:text-indigo-300 text-xs font-semibold">
           <Sparkles className="w-3.5 h-3.5" />
           <span>Presentation Coach for Students</span>
@@ -71,8 +95,93 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         </p>
       </div>
 
+      {/* Student / Participant Panel */}
+      <div className="bg-white/90 dark:bg-stone-900/88 rounded-3xl p-6 sm:p-7 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
+              <UserCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-stone-900 dark:text-stone-100">
+                Student Session Details
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Saved for your whole session so only your own practice data is shown to you.
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-2.5 py-1 rounded-full border border-emerald-200/70 dark:border-emerald-900">
+            <Lock className="w-3 h-3" />
+            <span>Private to you</span>
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label
+              htmlFor="participant-id-input"
+              className="block text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1.5"
+            >
+              Participant / Student ID
+            </label>
+            <input
+              ref={idInputRef}
+              id="participant-id-input"
+              type="text"
+              value={participantId}
+              onChange={(e) => {
+                onChangeParticipantId(e.target.value);
+                if (e.target.value.trim()) {
+                  setIdValidationError(null);
+                }
+              }}
+              placeholder="e.g. STU-104 or Priya S."
+              className={`w-full bg-stone-50 dark:bg-stone-800/80 border rounded-2xl px-4 py-3 text-sm font-bold text-stone-900 dark:text-stone-100 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 transition-all ${
+                idValidationError
+                  ? 'border-rose-400 dark:border-rose-700'
+                  : 'border-stone-200 dark:border-stone-700'
+              }`}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="study-group-select"
+              className="block text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400 mb-1.5"
+            >
+              Group
+            </label>
+            <div className="relative">
+              <select
+                id="study-group-select"
+                value={studyGroup}
+                onChange={(e) => onChangeStudyGroup(e.target.value as StudyGroup)}
+                className="w-full appearance-none bg-stone-50 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 rounded-2xl px-4 py-3 text-sm font-bold text-stone-900 dark:text-stone-100 pr-10 focus:outline-hidden focus:ring-2 focus:ring-indigo-500 cursor-pointer transition-all"
+              >
+                <option value="Coach">Coach (Full dashboard &amp; tips)</option>
+                <option value="Practice alone">Practice alone (Save quietly)</option>
+              </select>
+              <ChevronDown className="absolute right-4 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-400 pointer-events-none" />
+            </div>
+          </div>
+        </div>
+
+        {idValidationError && (
+          <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{idValidationError}</span>
+          </div>
+        )}
+
+        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+          Your recordings and feedback stay private to you. Only your instructor&apos;s Creator Dashboard can view class-wide records.
+        </p>
+      </div>
+
       {/* Talk Type Selection & Configurable Target Duration */}
-      <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 sm:p-7 border border-stone-200 dark:border-stone-800 shadow-sm space-y-6">
+      <div className="bg-white/90 dark:bg-stone-900/88 rounded-3xl p-6 sm:p-7 border border-stone-200 dark:border-stone-800 shadow-sm space-y-6">
         <div>
           <label
             htmlFor="talk-type-select"
@@ -174,7 +283,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
           </h4>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            {/* Target Duration */}
             <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 text-xs font-semibold mb-1">
                 <Clock className="w-3.5 h-3.5" />
@@ -188,7 +296,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               </p>
             </div>
 
-            {/* Target Pace */}
             <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 text-xs font-semibold mb-1">
                 <Gauge className="w-3.5 h-3.5" />
@@ -200,7 +307,6 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               <p className="text-[11px] text-stone-500">Words per minute</p>
             </div>
 
-            {/* Fillers Limit */}
             <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 text-xs font-semibold mb-1">
                 <MessageSquareX className="w-3.5 h-3.5" />
@@ -209,10 +315,9 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
               <p className="text-base font-extrabold text-stone-900 dark:text-stone-100">
                 0–2 / min
               </p>
-              <p className="text-[11px] text-stone-500">"um", "uh", "like"</p>
+              <p className="text-[11px] text-stone-500">&quot;um&quot;, &quot;uh&quot;, &quot;like&quot;</p>
             </div>
 
-            {/* Pauses Limit */}
             <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-100 dark:border-stone-800">
               <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 text-xs font-semibold mb-1">
                 <PauseCircle className="w-3.5 h-3.5" />
@@ -232,7 +337,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <button
             type="button"
-            onClick={onStartRecording}
+            onClick={() => requireParticipantId(onStartRecording)}
             className="flex items-center justify-center gap-3 px-6 py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-base shadow-md hover:shadow-lg transition-all duration-150 active:scale-98 cursor-pointer group"
           >
             <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center group-hover:scale-110 transition-transform">
@@ -243,7 +348,7 @@ export const SetupScreen: React.FC<SetupScreenProps> = ({
 
           <button
             type="button"
-            onClick={onOpenUpload}
+            onClick={() => requireParticipantId(onOpenUpload)}
             className="flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-200 border border-stone-200 dark:border-stone-700 font-bold text-base shadow-xs hover:shadow-sm transition-all duration-150 active:scale-98 cursor-pointer"
           >
             <Upload className="w-5 h-5 text-stone-500" />

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { SpeechAttempt } from '../types/speech';
+import { SpeechAttempt, StudyGroup, QuestionnaireAnswers } from '../types/speech';
 import { TALK_TYPE_CONFIGS, formatTime } from '../config/talkTypes';
 import { PerformanceSummary } from './PerformanceSummary';
 import { PracticeComparison } from './PracticeComparison';
@@ -10,6 +10,7 @@ import { PersonalizedFeedbackPanel } from './PersonalizedFeedbackPanel';
 import { WaveformViewer } from './WaveformViewer';
 import { TranscriptViewer } from './TranscriptViewer';
 import { RepeatedWordsInspector } from './RepeatedWordsInspector';
+import { QuestionnaireCard } from './QuestionnaireCard';
 import {
   PlayCircle,
   BarChart2,
@@ -17,11 +18,15 @@ import {
   EyeOff,
   Repeat,
   SlidersHorizontal,
+  CheckCircle2,
+  ArrowLeft,
 } from 'lucide-react';
 
 interface DashboardScreenProps {
   attempt: SpeechAttempt;
   previousAttempt?: SpeechAttempt | null;
+  studyGroup: StudyGroup;
+  onSaveQuestionnaire: (attemptId: string, answers: QuestionnaireAnswers) => void;
   onPracticeAgain: () => void;
   onConfigureTarget?: () => void;
   onViewProgress: () => void;
@@ -31,6 +36,8 @@ interface DashboardScreenProps {
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   attempt,
   previousAttempt,
+  studyGroup,
+  onSaveQuestionnaire,
   onPracticeAgain,
   onConfigureTarget,
   onViewProgress,
@@ -45,6 +52,60 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
   const talkConfig = TALK_TYPE_CONFIGS[attempt.talkTypeId];
   const targetSec = attempt.targetDurationSeconds || talkConfig.targetDurationSeconds;
+
+  // Practice alone mode: hide all coaching tips, metrics, and transcript; show only Recording saved
+  if (studyGroup === 'Practice alone') {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-12 sm:py-16 animate-in fade-in duration-300">
+        <div className="bg-white/90 dark:bg-stone-900/88 rounded-3xl p-8 sm:p-10 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-6">
+          <div className="w-16 h-16 mx-auto rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+            <CheckCircle2 className="w-9 h-9" />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                Attempt #{attempt.attemptNumber} • {talkConfig.name}
+              </span>
+              {attempt.isDemo && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
+                  Demo data
+                </span>
+              )}
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-50">
+              Recording saved
+            </h2>
+            <p className="text-sm text-stone-500 dark:text-stone-400 max-w-md mx-auto">
+              Your rehearsal has been saved privately for this session. Coaching feedback is hidden in Practice alone mode.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            {onConfigureTarget && (
+              <button
+                type="button"
+                onClick={onConfigureTarget}
+                className="flex items-center gap-1.5 px-5 py-3 rounded-full bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back to Setup</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onPracticeAgain}
+              className="flex items-center gap-2 px-6 py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-md transition-all active:scale-95 cursor-pointer"
+            >
+              <PlayCircle className="w-4 h-4" />
+              <span>Practice Again</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const handleInspectRepeatedWords = () => {
     setActiveSection('repeated-words');
@@ -61,12 +122,20 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   return (
     <div className="max-w-5xl mx-auto px-4 py-6 sm:py-8 space-y-6 animate-in fade-in duration-300">
       {/* Top action header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-stone-900 rounded-3xl p-5 sm:p-6 border border-stone-200 dark:border-stone-800 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white/90 dark:bg-stone-900/88 rounded-3xl p-5 sm:p-6 border border-stone-200 dark:border-stone-800 shadow-sm">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
               Run #{attempt.attemptNumber}
             </span>
+            {attempt.participantId && (
+              <>
+                <span className="text-stone-300 dark:text-stone-700">•</span>
+                <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  {attempt.participantId}
+                </span>
+              </>
+            )}
             <span className="text-stone-300 dark:text-stone-700">•</span>
             <span className="text-xs font-semibold text-stone-600 dark:text-stone-300">
               {talkConfig.name}
@@ -77,7 +146,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </span>
             {attempt.isDemo && (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
-                Demo Session
+                Demo data
               </span>
             )}
           </div>
@@ -129,7 +198,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         <PracticeComparison currentAttempt={attempt} previousAttempt={previousAttempt} />
       )}
 
-      {/* Prominent Overall Presentation Performance Summary (Above the 6 feature cards) */}
+      {/* Prominent Overall Presentation Performance Summary */}
       <PerformanceSummary attempt={attempt} talkTypeName={talkConfig.name} />
 
       {/* Section View Tabs: Core 6 Metrics vs Repeated Words Inspector */}
@@ -209,7 +278,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         onHighlightWord={(word) => handleWordSelect(word)}
       />
 
-      {/* Personalized AI Feedback (Strongest, Weakest, 3 Specific Suggestions) */}
+      {/* Personalized AI Feedback */}
       <PersonalizedFeedbackPanel
         attempt={attempt}
         feedback={attempt.personalizedFeedback}
@@ -226,7 +295,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         audioUrl={attempt.audioUrl}
       />
 
-      {/* Transcript Analysis (Orange fillers, Red repeated, Yellow false starts) */}
+      {/* Transcript Analysis */}
       <div ref={transcriptRef}>
         <TranscriptViewer
           transcript={attempt.transcript}
@@ -239,6 +308,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           repeatedWordStats={attempt.repeatedWordStats || []}
         />
       </div>
+
+      {/* Post-Dashboard 3-Question Questionnaire */}
+      <QuestionnaireCard
+        attemptId={attempt.id}
+        attemptNumber={attempt.attemptNumber}
+        initialAnswers={attempt.questionnaire}
+        onSaveAnswers={onSaveQuestionnaire}
+      />
 
       {/* Bottom Practice Again Bar */}
       <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-4 p-6 bg-stone-100 dark:bg-stone-900/60 rounded-3xl border border-stone-200/80 dark:border-stone-800/80">

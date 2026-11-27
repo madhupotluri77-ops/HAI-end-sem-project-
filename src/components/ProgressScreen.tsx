@@ -1,54 +1,107 @@
 import React, { useState } from 'react';
 import { SpeechAttempt } from '../types/speech';
 import { TALK_TYPE_CONFIGS, formatTime } from '../config/talkTypes';
-import { TrendingUp, TrendingDown, Award, PlayCircle, ArrowRight, CheckCircle2, ChevronRight, Activity } from 'lucide-react';
+import {
+  TrendingUp,
+  TrendingDown,
+  PlayCircle,
+  ChevronRight,
+  Activity,
+} from 'lucide-react';
 
 interface ProgressScreenProps {
   attempts: SpeechAttempt[];
+  participantId?: string;
   onSelectAttempt: (attempt: SpeechAttempt) => void;
   onPracticeAgain: () => void;
 }
 
-type MetricKey = 'overallScore' | 'pace' | 'fillers' | 'pauses' | 'vocalVariation' | 'duration';
+type MetricKey =
+  | 'overallScore'
+  | 'pace'
+  | 'fillersPerMin'
+  | 'pauses'
+  | 'vocalVariation'
+  | 'duration';
 
 export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   attempts,
+  participantId,
   onSelectAttempt,
   onPracticeAgain,
 }) => {
   const [selectedMetric, setSelectedMetric] = useState<MetricKey>('overallScore');
 
-  if (!attempts || attempts.length === 0) {
+  // Filter strictly to the active student's attempts in this session
+  const trimmedPid = participantId?.trim().toLowerCase();
+  const studentAttempts = trimmedPid
+    ? attempts.filter(
+        (a) => !a.participantId || a.participantId.trim().toLowerCase() === trimmedPid
+      )
+    : attempts;
+
+  if (!studentAttempts || studentAttempts.length === 0) {
     return (
       <div className="max-w-2xl mx-auto text-center py-16 px-4">
         <h3 className="text-xl font-bold text-stone-900 dark:text-stone-100">
-          No attempts in this session yet
+          No attempts in your session yet
         </h3>
         <p className="text-sm text-stone-500 dark:text-stone-400 mt-2 mb-6">
-          Record or try a demo session to see your progress chart and performance trends.
+          Record or try a demo session to see your personal progress chart and performance trends.
         </p>
         <button
           type="button"
           onClick={onPracticeAgain}
-          className="px-6 py-3 rounded-full bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 font-semibold text-sm transition-transform active:scale-95 shadow-md cursor-pointer"
+          className="px-6 py-3 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition-transform active:scale-95 shadow-md cursor-pointer"
         >
-          Start Practising
+          Practise again
         </button>
       </div>
     );
   }
 
   // Sort chronological for chart
-  const sortedAttempts = [...attempts].sort((a, b) => a.timestamp - b.timestamp);
+  const sortedAttempts = [...studentAttempts].sort((a, b) => a.timestamp - b.timestamp);
   const firstAttempt = sortedAttempts[0];
   const latestAttempt = sortedAttempts[sortedAttempts.length - 1];
+  const hasDemoRuns = sortedAttempts.some((a) => a.isDemo);
 
-  // Dynamic trend calculations
+  // Code-computed summary sentence directly below chart
+  const buildPrimaryChartSentence = (): string => {
+    if (sortedAttempts.length < 2) {
+      return `Baseline recorded: Overall score ${latestAttempt.overallScore}/100, ${latestAttempt.metrics.pace.rawNumericValue} WPM, ${latestAttempt.fillersPerMinute.toFixed(1)} fillers/min, and ${latestAttempt.totalLongPauses} long pauses.`;
+    }
+
+    if (firstAttempt.fillersPerMinute > 0) {
+      const dropPct = Math.round(
+        ((firstAttempt.fillersPerMinute - latestAttempt.fillersPerMinute) /
+          firstAttempt.fillersPerMinute) *
+          100
+      );
+      if (dropPct > 0) {
+        return `Fillers per minute dropped ${dropPct}% since attempt 1`;
+      }
+      if (dropPct < 0) {
+        return `Fillers per minute rose ${Math.abs(dropPct)}% since attempt 1`;
+      }
+      return `Fillers per minute stayed steady at ${latestAttempt.fillersPerMinute.toFixed(1)}/min since attempt 1`;
+    }
+
+    const scoreDiff = latestAttempt.overallScore - firstAttempt.overallScore;
+    if (scoreDiff > 0) {
+      return `Overall score improved ${scoreDiff} points since attempt 1`;
+    }
+    if (scoreDiff < 0) {
+      return `Overall score changed by ${scoreDiff} points since attempt 1`;
+    }
+    return `Overall score remained steady at ${latestAttempt.overallScore}/100 across ${sortedAttempts.length} attempts`;
+  };
+
+  // Dynamic trend cards
   const calculateTrends = () => {
     const trends: { label: string; positive: boolean; text: string }[] = [];
 
     if (sortedAttempts.length > 1) {
-      // Score trend
       const scoreDiff = latestAttempt.overallScore - firstAttempt.overallScore;
       if (scoreDiff !== 0) {
         trends.push({
@@ -58,53 +111,54 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         });
       }
 
-      // Filler words trend
-      if (firstAttempt.fillersCount > 0) {
-        const fillerDiff = firstAttempt.fillersCount - latestAttempt.fillersCount;
-        const fillerPercent = Math.round((fillerDiff / firstAttempt.fillersCount) * 100);
+      if (firstAttempt.fillersPerMinute > 0) {
+        const fillerRateDiff =
+          firstAttempt.fillersPerMinute - latestAttempt.fillersPerMinute;
+        const fillerPercent = Math.round(
+          (fillerRateDiff / firstAttempt.fillersPerMinute) * 100
+        );
         if (fillerPercent > 0) {
           trends.push({
-            label: 'Fillers',
+            label: 'Fillers per Minute',
             positive: true,
-            text: `Fillers down ${fillerPercent}% since attempt 1`,
+            text: `Fillers per minute dropped ${fillerPercent}% since attempt 1`,
           });
         } else if (fillerPercent < 0) {
           trends.push({
-            label: 'Fillers',
+            label: 'Fillers per Minute',
             positive: false,
-            text: `Fillers up ${Math.abs(fillerPercent)}% since attempt 1`,
+            text: `Fillers per minute rose ${Math.abs(fillerPercent)}% since attempt 1`,
           });
         }
       }
 
-      // Vocal variation trend
-      const vocalDiff =
-        latestAttempt.metrics.vocalVariation.score -
-        firstAttempt.metrics.vocalVariation.score;
-      if (vocalDiff !== 0) {
+      const pauseDiff = firstAttempt.totalLongPauses - latestAttempt.totalLongPauses;
+      if (pauseDiff !== 0) {
         trends.push({
-          label: 'Vocal Variation',
-          positive: vocalDiff > 0,
-          text: `Vocal variation ${vocalDiff > 0 ? 'up' : 'down'} ${Math.abs(vocalDiff)} pts since attempt 1`,
+          label: 'Long Pauses (>2s)',
+          positive: pauseDiff > 0,
+          text:
+            pauseDiff > 0
+              ? `Long pauses dropped by ${pauseDiff} since attempt 1`
+              : `Long pauses increased by ${Math.abs(pauseDiff)} since attempt 1`,
         });
       }
 
-      // Pace trend
       const targetPaceMid = 135;
       const initialDist = Math.abs(firstAttempt.metrics.pace.rawNumericValue - targetPaceMid);
       const latestDist = Math.abs(latestAttempt.metrics.pace.rawNumericValue - targetPaceMid);
       if (latestDist < initialDist) {
         trends.push({
-          label: 'Pace',
+          label: 'Speaking Pace',
           positive: true,
-          text: `Pace closer to 120–150 WPM target (${latestAttempt.metrics.pace.rawNumericValue} WPM)`,
+          text: `Pace moved closer to 120–150 WPM (${latestAttempt.metrics.pace.rawNumericValue} WPM)`,
         });
       }
     } else {
       trends.push({
         label: 'Baseline Established',
         positive: true,
-        text: `Baseline recorded: Score ${latestAttempt.overallScore}/100, ${latestAttempt.fillersCount} fillers`,
+        text: `Baseline recorded: Score ${latestAttempt.overallScore}/100, ${latestAttempt.fillersPerMinute.toFixed(1)} fillers/min`,
       });
     }
 
@@ -112,32 +166,32 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   };
 
   const trends = calculateTrends();
+  const chartSentence = buildPrimaryChartSentence();
 
-  // Metric metadata for chart
   const metricConfigs: Record<
     MetricKey,
     { label: string; unit: string; color: string; getValue: (a: SpeechAttempt) => number }
   > = {
     overallScore: {
-      label: 'Score (0-100)',
+      label: 'Overall Score',
       unit: 'pts',
       color: '#6366f1',
       getValue: (a) => a.overallScore,
     },
     pace: {
-      label: 'Pace (WPM)',
+      label: 'Words / min',
       unit: 'wpm',
       color: '#06b6d4',
       getValue: (a) => a.metrics.pace.rawNumericValue,
     },
-    fillers: {
-      label: 'Filler Words',
-      unit: 'fillers',
+    fillersPerMin: {
+      label: 'Fillers / min',
+      unit: '/min',
       color: '#f97316',
-      getValue: (a) => a.fillersCount,
+      getValue: (a) => Number((a.fillersPerMinute || 0).toFixed(1)),
     },
     pauses: {
-      label: 'Long Pauses (>2s)',
+      label: 'Long Pauses',
       unit: 'pauses',
       color: '#ec4899',
       getValue: (a) => a.totalLongPauses,
@@ -149,7 +203,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
       getValue: (a) => a.metrics.vocalVariation.score,
     },
     duration: {
-      label: 'Duration (sec)',
+      label: 'Duration (s)',
       unit: 's',
       color: '#8b5cf6',
       getValue: (a) => Math.round(a.audioDuration),
@@ -172,7 +226,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   if (selectedMetric === 'overallScore' || selectedMetric === 'vocalVariation') {
     minY = Math.min(minY, 40);
     maxY = 100;
-  } else if (selectedMetric === 'fillers' || selectedMetric === 'pauses') {
+  } else if (selectedMetric === 'fillersPerMin' || selectedMetric === 'pauses') {
     minY = 0;
     maxY = Math.max(maxY + 2, 5);
   } else if (selectedMetric === 'pace') {
@@ -207,35 +261,43 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       {/* Header & Main Call to Action */}
-      <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-4 bg-white/90 dark:bg-stone-900/88 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm">
         <div>
-          <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
-            Session Analytics
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+              {participantId?.trim() ? `${participantId.trim()} • Personal Progress` : 'Your Progress'}
+            </span>
+            {hasDemoRuns && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
+                Demo data
+              </span>
+            )}
+          </div>
           <h2 className="text-2xl font-extrabold text-stone-900 dark:text-stone-100 tracking-tight mt-0.5">
-            Progress & Consistency
+            Progress &amp; Consistency
           </h2>
           <p className="text-sm text-stone-600 dark:text-stone-400 mt-1">
-            Comparing {sortedAttempts.length} practice {sortedAttempts.length === 1 ? 'run' : 'runs'} in this session.
+            Showing only your {sortedAttempts.length} practice{' '}
+            {sortedAttempts.length === 1 ? 'run' : 'runs'} in this session.
           </p>
         </div>
 
         <button
           type="button"
           onClick={onPracticeAgain}
-          className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md transition-transform active:scale-95"
+          className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md transition-transform active:scale-95 cursor-pointer"
         >
           <PlayCircle className="w-4 h-4" />
-          <span>Practise Again</span>
+          <span>Practise again</span>
         </button>
       </div>
 
-      {/* Key Trend Highlights (e.g. "Fillers down 40% since attempt 1") */}
+      {/* Key Trend Highlights */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {trends.map((t, idx) => (
           <div
             key={idx}
-            className="flex items-center gap-3 p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 shadow-xs"
+            className="flex items-center gap-3 p-4 rounded-2xl bg-white/90 dark:bg-stone-900/88 border border-stone-200 dark:border-stone-800 shadow-xs"
           >
             <div
               className={`p-2 rounded-xl shrink-0 ${
@@ -263,9 +325,8 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
       </div>
 
       {/* Interactive Line Chart */}
-      <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm">
-        {/* Metric Selector Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-stone-100 dark:border-stone-800">
+      <div className="bg-white/90 dark:bg-stone-900/88 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-100 dark:border-stone-800">
           <div className="flex items-center gap-2">
             <Activity className="w-4 h-4 text-stone-400" />
             <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
@@ -282,7 +343,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                   type="button"
                   key={key}
                   onClick={() => setSelectedMetric(key)}
-                  className={`px-3 py-1.5 rounded-lg font-medium transition-all ${
+                  className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs font-bold'
                       : 'text-stone-600 dark:text-stone-400 hover:text-stone-900'
@@ -302,10 +363,9 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
               viewBox={`0 0 ${chartWidth} ${chartHeight}`}
               className="w-full h-auto overflow-visible"
             >
-              {/* Horizontal gridlines */}
               {[0, 0.25, 0.5, 0.75, 1].map((pct, i) => {
                 const y = padding.top + innerHeight * (1 - pct);
-                const val = Math.round(minY + yRange * pct);
+                const val = Number((minY + yRange * pct).toFixed(1));
                 return (
                   <g key={i}>
                     <line
@@ -329,7 +389,6 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                 );
               })}
 
-              {/* Connecting line */}
               {pathD && (
                 <path
                   d={pathD}
@@ -341,13 +400,16 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                 />
               )}
 
-              {/* Data points */}
               {points.map((p, idx) => {
                 const attempt = sortedAttempts[idx];
                 const val = values[idx];
 
                 return (
-                  <g key={idx} className="cursor-pointer group">
+                  <g
+                    key={idx}
+                    onClick={() => onSelectAttempt(attempt)}
+                    className="cursor-pointer group"
+                  >
                     <circle
                       cx={p.x}
                       cy={p.y}
@@ -364,14 +426,13 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                       {val}
                     </text>
 
-                    {/* X-axis label */}
                     <text
                       x={p.x}
                       y={chartHeight - 10}
                       textAnchor="middle"
                       className="text-[11px] font-medium fill-stone-500 dark:fill-stone-400"
                     >
-                      Run #{attempt.attemptNumber}
+                      Attempt #{attempt.attemptNumber}
                     </text>
                   </g>
                 );
@@ -379,12 +440,17 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
             </svg>
           </div>
         </div>
+
+        {/* Code-calculated insight sentence directly beneath chart */}
+        <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/60 text-xs sm:text-sm font-bold text-indigo-900 dark:text-indigo-200 text-center">
+          {chartSentence}
+        </div>
       </div>
 
       {/* Attempt History List */}
       <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm">
         <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 mb-4">
-          All Attempts in this Session
+          Your Attempts in this Session
         </h3>
 
         <div className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -407,13 +473,13 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                         {config.name}
                       </span>
                       {attempt.isDemo && (
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-500">
-                          Demo
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
+                          Demo data
                         </span>
                       )}
                     </div>
                     <span className="text-xs text-stone-500 dark:text-stone-400">
-                      Duration: {formatTime(attempt.audioDuration)} • {attempt.metrics.pace.rawNumericValue} WPM • {attempt.fillersCount} fillers
+                      Duration: {formatTime(attempt.audioDuration)} • {attempt.metrics.pace.rawNumericValue} WPM • {attempt.fillersPerMinute.toFixed(1)} fillers/min • {attempt.totalLongPauses} long pauses
                     </span>
                   </div>
                 </div>

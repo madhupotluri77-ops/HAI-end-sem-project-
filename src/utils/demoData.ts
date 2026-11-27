@@ -1,5 +1,5 @@
 import { buildEffectiveTalkConfig } from '../config/talkTypes';
-import { SpeechAttempt, PauseEvent } from '../types/speech';
+import { SpeechAttempt, PauseEvent, StudyGroup } from '../types/speech';
 import { analyzeTranscriptText } from './textAnalysis';
 import { computeSpeechScores } from './scoreCalculator';
 import { AudioAnalysisResult } from './audioAnalysis';
@@ -109,187 +109,14 @@ export function generateSyntheticPeaks(
   return peaks;
 }
 
-export function createDemoSessions(): SpeechAttempt[] {
+export function createDemoSessions(
+  participantId = 'Demo-Student',
+  group: StudyGroup = 'Coach'
+): SpeechAttempt[] {
   const pitchConfig = buildEffectiveTalkConfig('pitch', 120);
-
-  // Attempt 1: Rougher initial practice run
-  const demoTranscript1 =
-    "Good morning everyone, so um today I want to tell you about GreenCycle, which is like basically an app for our university campus. You know, every single semester, students throw away, um, hundreds of textbooks and chargers. And and we realised that there was no simple way to swap them. So like, what if we had an internal verified network? With GreenCycle, you basically scan your student ID, and um you can immediately list items for trade within seconds. Uh, during our two-week pilot in Morrison Hall, we had, we had over 140 students join and we actually diverted 85 items. So um, our vision is to make every dorm a zero-waste community. We need, we need your support to scale this campus-wide next term. Thank you.";
-
-  const pauses1: PauseEvent[] = [
-    { start: 18.2, end: 19.6, duration: 1.4, category: 'natural' },
-    { start: 42.0, end: 45.8, duration: 3.8, category: 'long' },
-    { start: 72.1, end: 74.4, duration: 2.3, category: 'warning' },
-    { start: 98.5, end: 101.9, duration: 3.4, category: 'long' },
-  ];
-
-  const audio1: AudioAnalysisResult = {
-    durationSeconds: 138.0,
-    pauses: pauses1,
-    longestPauseSeconds: 3.8,
-    totalLongPauses: 3,
-    averagePauseSeconds: 2.73,
-    naturalPausesCount: 1,
-    warningPausesCount: 1,
-    longPausesOver3sCount: 2,
-    vocalDynamicScore: 58,
-    volumeStdDev: 0.04,
-    pitchVariationHz: 24,
-    pitchVariationScore: 56,
-    loudnessVariationScore: 60,
-    vocalEmphasisScore: 58,
-    waveformPeaks: generateSyntheticPeaks(140, pauses1, 138.0),
-  };
-
-  const text1 = analyzeTranscriptText(demoTranscript1, audio1.durationSeconds);
-  const scores1 = computeSpeechScores(pitchConfig, audio1, text1);
-
-  const attempt1: SpeechAttempt = {
-    id: 'demo-attempt-1',
-    attemptNumber: 1,
-    timestamp: Date.now() - 3600000 * 2,
-    talkTypeId: 'pitch',
-    targetDurationSeconds: 120,
-    audioDuration: audio1.durationSeconds,
-    transcript: demoTranscript1,
-    wordCount: text1.wordCount,
-    metrics: scores1.metrics,
-    overallScore: scores1.overallScore,
-    weakestMetricIds: scores1.weakestMetricIds,
-    topCoachingTips: scores1.defaultCoachingTips,
-    pauses: audio1.pauses,
-    longestPauseSeconds: audio1.longestPauseSeconds,
-    totalLongPauses: audio1.totalLongPauses,
-    averagePauseSeconds: audio1.averagePauseSeconds,
-    naturalPausesCount: audio1.naturalPausesCount,
-    warningPausesCount: audio1.warningPausesCount,
-    longPausesOver3sCount: audio1.longPausesOver3sCount,
-    fillersCount: text1.fillersCount,
-    fillersPerMinute: text1.fillersPerMinute,
-    fillerList: text1.fillerList,
-    repetitionsCount: text1.repetitionsCount,
-    repetitionList: text1.repetitionList,
-    falseStartsCount: text1.falseStartsCount,
-    falseStartList: text1.falseStartList,
-    repeatedPhrasesCount: text1.repeatedPhrasesCount,
-    repeatedPhraseList: text1.repeatedPhraseList,
-    intentionalRepetitionsCount: text1.intentionalRepetitionsCount,
-    repetitionPercentage: text1.repetitionPercentage,
-    repeatedWordStats: text1.repeatedWordStats,
-    vocalDynamicScore: audio1.vocalDynamicScore,
-    pitchVariationHz: audio1.pitchVariationHz,
-    pitchVariationScore: audio1.pitchVariationScore,
-    loudnessVariationScore: audio1.loudnessVariationScore,
-    vocalEmphasisScore: audio1.vocalEmphasisScore,
-    waveformPeaks: audio1.waveformPeaks,
-    highlightSpans: text1.highlightSpans,
-    clarityAnalysis: {
-      available: true,
-      score: 74,
-      intelligibilityLabel: 'Mostly Clear',
-      summary:
-        'Most of your pitch is intelligible, though transitions around "Morrison Hall" and "diverted" sounded slightly rushed.',
-      unclearWords: [
-        {
-          word: 'Morrison',
-          reason: 'Proper noun spoken quickly immediately after a false start ("we had, we had").',
-          suggestion: 'Pause 0.5s before proper nouns and enunciate each syllable distinctly.',
-        },
-        {
-          word: 'diverted',
-          reason: 'Ending consonant "-ed" clipped slightly at speed.',
-          suggestion: 'Finish the final "-ted" sound cleanly before moving to "85 items".',
-        },
-      ],
-      suggestions: [
-        'Slow slightly on statistics ("140 students", "85 items") so listeners catch every digit.',
-        'Keep consonant endings crisp before pausing.',
-      ],
-    },
-    personalizedFeedback: {
-      available: true,
-      strongestAreas: [
-        {
-          area: 'Clear Problem-Solution Narrative',
-          detail:
-            'Your opening hook about discarded textbooks and chargers sets up GreenCycle cleanly before introducing the verified student network.',
-        },
-        {
-          area: 'Concrete Pilot Evidence',
-          detail:
-            'Citing 140 students and 85 diverted items in Morrison Hall grounds your pitch in measurable proof.',
-        },
-      ],
-      weakestAreas: [
-        {
-          area: `Filler Word Density (${text1.fillersPerMinute}/min)`,
-          detail:
-            'Repeatedly inserting "um", "like", and "basically" between clauses breaks the authority of your pitch.',
-        },
-        {
-          area: `Extended Pauses (longest ${audio1.longestPauseSeconds}s)`,
-          detail:
-            'Two pauses exceeded 3 seconds while transitioning into your pilot numbers and closing vision.',
-        },
-      ],
-      suggestions: [
-        {
-          title: 'Replace "basically" and "um" at sentence openers',
-          action:
-            'When introducing GreenCycle and your Morrison Hall pilot, begin directly on the noun ("With GreenCycle, you scan..." instead of "you basically scan...").',
-          impact: 'Cuts filler rate below 2/min and makes your solution sound decisive.',
-        },
-        {
-          title: 'Anchor your transition into the pilot results',
-          action:
-            'Write a 3-word cue ("Morrison Hall pilot") so you move into "140 students joined" without the "we had, we had" false start.',
-          impact: 'Eliminates stammers and shortens pauses over 3 seconds.',
-        },
-        {
-          title: 'Trim 15–18 seconds of conversational setup',
-          action:
-            'Tighten the opening setup sentence so your closing ask ("scale this campus-wide next term") finishes inside 2:00 (±5%).',
-          impact: 'Brings Duration from 2:18 squarely into the green target window.',
-        },
-      ],
-    },
-    isDemo: true,
-  };
-
-  // Attempt 2: Improved second run (demonstrating Practice Comparison!)
-  const demoTranscript2 =
-    "Good morning everyone. Today I am excited to introduce GreenCycle, an app built specifically for our university campus. Every single semester, students discard hundreds of usable textbooks, chargers, and dorm essentials. We realized there was no quick way to swap them. So what if our campus had an internal, verified student network? With GreenCycle, you scan your student ID and instantly list items for trade or donation in seconds. In our recent pilot across Morrison Hall, over 140 students joined and diverted 85 items from landfill. Every dorm can become a zero-waste hub. Every student can save money while cutting waste. With your support today, we can launch campus-wide next term. Thank you.";
-
-  const pauses2: PauseEvent[] = [
-    { start: 16.4, end: 17.9, duration: 1.5, category: 'natural' },
-    { start: 45.0, end: 46.8, duration: 1.8, category: 'natural' },
-    { start: 82.5, end: 84.0, duration: 1.5, category: 'natural' },
-  ];
-
-  const audio2: AudioAnalysisResult = {
-    durationSeconds: 122.0,
-    pauses: pauses2,
-    longestPauseSeconds: 1.8,
-    totalLongPauses: 0,
-    averagePauseSeconds: 1.6,
-    naturalPausesCount: 3,
-    warningPausesCount: 0,
-    longPausesOver3sCount: 0,
-    vocalDynamicScore: 84,
-    volumeStdDev: 0.06,
-    pitchVariationHz: 42,
-    pitchVariationScore: 85,
-    loudnessVariationScore: 84,
-    vocalEmphasisScore: 82,
-    waveformPeaks: generateSyntheticPeaks(140, pauses2, 122.0),
-  };
-
-  // Adjust transcript length/duration ratio so WPM falls cleanly in 120-150 WPM (demo text ~124 words / 0.92 min or 122s -> wait: 124 words in 55s vs 122s: let's add 145 more realistic words or set duration to 58s/target 60s? No, 2-min pitch is ~250 words at 130 WPM! Let's check word count!)
-  // Wait: demoTranscript2 has ~118 words. At 122s (2.03 min), 118/2.03 = 58 WPM! Let's expand demoTranscript2 and demoTranscript1 or set realistic ~130 WPM!
-  // Good catch checking the math! Let's calculate: 122s = 2.03 min -> ~265 words = 130 WPM! Or let's keep 2-min pitch demo at 120s with ~260 words so the computed WPM is genuinely ~130 WPM!
   return [
-    buildRealisticAttempt1(pitchConfig),
-    buildRealisticAttempt2(pitchConfig),
+    { ...buildRealisticAttempt1(pitchConfig), participantId, group },
+    { ...buildRealisticAttempt2(pitchConfig), participantId, group },
   ];
 }
 
@@ -320,6 +147,7 @@ function buildRealisticAttempt1(pitchConfig: ReturnType<typeof buildEffectiveTal
     loudnessVariationScore: 60,
     vocalEmphasisScore: 58,
     waveformPeaks: generateSyntheticPeaks(140, pauses1, 136.0),
+    maxRms: 0.24,
   };
 
   const text1 = analyzeTranscriptText(demoTranscript1, audio1.durationSeconds);
@@ -464,6 +292,7 @@ function buildRealisticAttempt2(pitchConfig: ReturnType<typeof buildEffectiveTal
     loudnessVariationScore: 84,
     vocalEmphasisScore: 82,
     waveformPeaks: generateSyntheticPeaks(140, pauses2, 121.0),
+    maxRms: 0.28,
   };
 
   const text2 = analyzeTranscriptText(demoTranscript2, audio2.durationSeconds);

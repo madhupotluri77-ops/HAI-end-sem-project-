@@ -1,0 +1,3871 @@
+{
+  "attempts": [
+    {
+      "id": "attempt-1795774200939",
+      "studentSessionId": "23c63796-d6af-4b6a-92b7-f4080086d279",
+      "participantId": "rishi",
+      "group": "Coach",
+      "attemptNumber": 1,
+      "timestamp": 1795774200939,
+      "talkTypeId": "pitch",
+      "targetDurationSeconds": 120,
+      "audioDuration": 173.7,
+      "transcript": "So, uh, like I'm going to talk today, um, about this new Ash Coach interface thingy, and I mean, it's really, really important, you know, uh, for us in the company and stuff like that. Okay, so the first thing is about the Ash Coach. It is, uh, designed to help people do presentations better, and I mean, uh, it listens to how you speak, um, like if you say, um, too much or whatever. Wait, did I say, um, twice just now? Uh, okay. So anyway, the interface shows you feedback and all that, um, on your screen like in real time or something. I guess it uses like, um, algorithms and AI and stuff, uh, to figure out if you're nervous or sounding good. Um, let me see. What is the next point here? Yeah, so it tracks your progress over time, I think, uh, so you can see if you get better at speaking or if you are still saying like, you know, uh, those filler words that everyone hates hearing all the time. Um, wait, did I say filler words already? Uh, yeah. Anyway, this is supposed to make you super confident and stuff. So that is the Ash Coach interface for you all. It helps you not be bad at talking in front um, of people and big audiences and important bosses also. And like I think it is a really great tool, um, for everyone to use every day like all the time if they want to be like better at presenting things. Yeah, so that is basically it for that part. Um, and let us move on to the next slide if possible. Um, okay, so let me just find my notes here. Uh, the next slide is about like technical stuff, I guess. I do not really know all the details, but, uh, yeah, it uses like this advanced thing called like machine learning, um, to understand your voice and your tone and stuff, and then it tells you if you are sounding like boring or if you are sounding like too fast or too slow. Wait, am I sounding too slow right now? Uh, probably not. Um, but yeah, so it analyzes all of that crazy stuff and then it gives you like a score or something at the end so you know where you messed up and what to fix. Um, like I think that is really cool and helpful actually because usually no one tells you if you are bad at speaking. They just smile and nod and say good job and like, um, but the Ash Coach will not lie to you ever. It will tell you straight up that you are, um, bad. So that is why we need this Ash Coach thing to help us all not be terrible at our jobs, um, when we have to talk to important people. Okay, okay. I think everyone should use it like every day. You really just like a helpful friend on your screen there. Yeah, so that is basically what I wanted to say. Um, let us move on to the next part now if we can. Wait, I cannot do this anymore. It is too much. Why is this so hard just to talk about this stuff? Um, I'm going crazy sitting here alone and talking to a stupid screen that is not even listening yet. Okay, um, I am really sorry about that guys, really. Uh, I just got like super overwhelmed for a second there, but, um, I'm back now and all the last slide is about, uh, future plans, I guess. Um, we are going to add more features like eye tracking, um, and maybe like hand gestures too if you can figure it out so it can tell you if you are looking weird or moving around, um, too much like I always do when I get super nervous like now, but, um, yeah, so that is the future of the Ash Coach interface. It's going to be like the ultimate tool for everyone everywhere, um, to not suck at public speaking anymore at all ever again. So yeah, um, I think that is really all I have to say about it. So yeah, that was my presentation about the Ash Coach thingy. Um, I hope it was not too bad or boring or confusing for you. Uh, please let me know if you have any questions or whatever. I will try to answer them if I can, but no promises. Okay, anyway, thanks for listening to me stumble through this thing. Yeah, okay. Um, I'm going to stop recording now, I guess. Yeah.",
+      "wordCount": 782,
+      "metrics": {
+        "duration": {
+          "id": "duration",
+          "name": "Duration",
+          "valueDisplay": "2:54",
+          "rawNumericValue": 173.7,
+          "targetDisplay": "2:00 (±5%)",
+          "status": "red",
+          "score": 25,
+          "deviationPercent": 45,
+          "feedbackLabel": "Exceeded target by 54s (45% deviation).",
+          "shortSummary": "2:54 vs 2:00 (+54s exceeded)",
+          "details": "Actual duration: 2:54. Target: 2:00 (ideal ±5% window: 1:54–2:06). Difference: +54s exceeded.",
+          "subMetrics": [
+            {
+              "label": "Actual",
+              "value": "2:54"
+            },
+            {
+              "label": "Target",
+              "value": "2:00"
+            },
+            {
+              "label": "Exceeded",
+              "value": "+54s exceeded"
+            }
+          ]
+        },
+        "pace": {
+          "id": "pace",
+          "name": "Speaking Pace",
+          "valueDisplay": "270 WPM",
+          "rawNumericValue": 270,
+          "targetDisplay": "120 – 150 WPM",
+          "status": "red",
+          "score": 25,
+          "deviationPercent": 88.9,
+          "feedbackLabel": "Your speaking pace is too fast. Slow down and breathe at sentence boundaries for clarity.",
+          "shortSummary": "270 words/min (ideal: 120–150 WPM)",
+          "details": "You spoke 782 words at 270 words per minute. Ideal range is 120–150 WPM; 100–119 or 151–160 WPM needs slight adjustment.",
+          "subMetrics": [
+            {
+              "label": "Speed",
+              "value": "270 WPM"
+            },
+            {
+              "label": "Total Words",
+              "value": "782"
+            }
+          ]
+        },
+        "fillers": {
+          "id": "fillers",
+          "name": "Filler Words",
+          "valueDisplay": "81 (28/min)",
+          "rawNumericValue": 28,
+          "targetDisplay": "0 – 2 / min",
+          "status": "red",
+          "score": 20,
+          "deviationPercent": 845,
+          "feedbackLabel": "High filler rate (28/min). Slow down and pause silently instead of saying \"um\" or \"like\".",
+          "shortSummary": "81 fillers (28/min)",
+          "details": "Detected 81 filler words (28/min). Breakdown: \"um\" (30), \"like\" (25), \"uh\" (15), \"you know\" (3), \"basically\" (2).",
+          "subMetrics": [
+            {
+              "label": "\"um\"",
+              "value": "30×"
+            },
+            {
+              "label": "\"like\"",
+              "value": "25×"
+            },
+            {
+              "label": "\"uh\"",
+              "value": "15×"
+            },
+            {
+              "label": "\"you know\"",
+              "value": "3×"
+            }
+          ]
+        },
+        "repetition": {
+          "id": "repetition",
+          "name": "Repeated Words & Phrases",
+          "valueDisplay": "27.1%",
+          "rawNumericValue": 27.1,
+          "targetDisplay": "0 – 2%",
+          "status": "red",
+          "score": 20,
+          "deviationPercent": 878.5,
+          "feedbackLabel": "High repetition (27.1%). Multiple stammers or repeated words/phrases detected.",
+          "shortSummary": "72 words • 8 phrases • 1 false starts",
+          "details": "Non-intentional repetition accounts for 27.1% of spoken words (72 repeated words, 8 repeated phrases, 1 false starts). 1 intentional emphasis pattern(s) excluded from penalty.",
+          "subMetrics": [
+            {
+              "label": "Repeated Words",
+              "value": "72"
+            },
+            {
+              "label": "Repeated Phrases",
+              "value": "8"
+            },
+            {
+              "label": "False Starts",
+              "value": "1"
+            }
+          ]
+        },
+        "pauses": {
+          "id": "pauses",
+          "name": "Pauses",
+          "valueDisplay": "0 long (0s max)",
+          "rawNumericValue": 0,
+          "targetDisplay": "0.5–2s natural",
+          "status": "green",
+          "score": 96,
+          "deviationPercent": 0,
+          "feedbackLabel": "Smooth pacing with no disruptive silences.",
+          "shortSummary": "0 long (>2s) • avg 0s • max 0s",
+          "details": "Natural pauses (0.5–2s) are healthy and not penalized (0 detected). Long pauses (>2s): 0 (0 over 3s). Average pause: 0s. Longest pause: 0s.",
+          "subMetrics": [
+            {
+              "label": "Long (>2s)",
+              "value": "0"
+            },
+            {
+              "label": "Avg Pause",
+              "value": "0s"
+            },
+            {
+              "label": "Longest",
+              "value": "0s"
+            }
+          ]
+        },
+        "vocalVariation": {
+          "id": "vocal_variation",
+          "name": "Vocal Variation",
+          "valueDisplay": "85/100",
+          "rawNumericValue": 85,
+          "targetDisplay": "75 – 100",
+          "status": "green",
+          "score": 85,
+          "deviationPercent": 0,
+          "feedbackLabel": "Balanced pitch, loudness variation, and natural vocal emphasis.",
+          "shortSummary": "Pitch 86/100 • Loudness 84/100 • Emphasis 83/100",
+          "details": "Evaluated pitch spread (~50 Hz, score 86/100), loudness dynamics (84/100), and natural vocal emphasis (83/100). Aim for 75+ through natural emphasis on key takeaways rather than exaggerated tone shifts.",
+          "subMetrics": [
+            {
+              "label": "Pitch",
+              "value": "86"
+            },
+            {
+              "label": "Loudness",
+              "value": "84"
+            },
+            {
+              "label": "Emphasis",
+              "value": "83"
+            }
+          ]
+        }
+      },
+      "overallScore": 43,
+      "weakestMetricIds": [
+        "repetition",
+        "fillers"
+      ],
+      "topCoachingTips": [
+        {
+          "metricId": "repetition",
+          "issue": "Reduce repeated words & false starts",
+          "tip": "If you stumble at the start of a sentence, pause silently for half a second instead of repeating the opening words.",
+          "goal": "Keep non-intentional repetition under 2% of words."
+        },
+        {
+          "metricId": "fillers",
+          "issue": "Reduce filler words",
+          "tip": "Whenever you feel an \"um\", \"uh\", or \"like\" coming, close your lips and take a silent half-second breath instead.",
+          "goal": "Stay within 0–2 filler words per minute."
+        }
+      ],
+      "pauses": [],
+      "longestPauseSeconds": 0,
+      "totalLongPauses": 0,
+      "averagePauseSeconds": 0,
+      "naturalPausesCount": 0,
+      "warningPausesCount": 0,
+      "longPausesOver3sCount": 0,
+      "fillersCount": 81,
+      "fillersPerMinute": 28,
+      "fillerList": [
+        {
+          "word": "um",
+          "count": 30
+        },
+        {
+          "word": "like",
+          "count": 25
+        },
+        {
+          "word": "uh",
+          "count": 15
+        },
+        {
+          "word": "you know",
+          "count": 3
+        },
+        {
+          "word": "basically",
+          "count": 2
+        },
+        {
+          "word": "so yeah",
+          "count": 2
+        },
+        {
+          "word": "i mean",
+          "count": 2
+        },
+        {
+          "word": "actually",
+          "count": 1
+        },
+        {
+          "word": "right",
+          "count": 1
+        }
+      ],
+      "repetitionsCount": 1,
+      "repetitionList": [
+        "\"Okay, okay\""
+      ],
+      "falseStartsCount": 1,
+      "falseStartList": [
+        "\"Okay, okay\""
+      ],
+      "repeatedPhrasesCount": 8,
+      "repeatedPhraseList": [
+        {
+          "phrase": "ash coach",
+          "count": 7
+        },
+        {
+          "phrase": "the ash",
+          "count": 5
+        },
+        {
+          "phrase": "yeah so",
+          "count": 5
+        },
+        {
+          "phrase": "so that",
+          "count": 5
+        },
+        {
+          "phrase": "going to",
+          "count": 4
+        },
+        {
+          "phrase": "and stuff",
+          "count": 4
+        },
+        {
+          "phrase": "the next",
+          "count": 4
+        },
+        {
+          "phrase": "i'm going",
+          "count": 3
+        }
+      ],
+      "intentionalRepetitionsCount": 1,
+      "repetitionPercentage": 27.1,
+      "repeatedWordStats": [
+        {
+          "word": "like",
+          "count": 25,
+          "percentageOfSpeech": 3.2,
+          "isCrutchWord": true,
+          "occurrences": [
+            {
+              "startIdx": 8,
+              "endIdx": 12
+            },
+            {
+              "startIdx": 174,
+              "endIdx": 178
+            },
+            {
+              "startIdx": 343,
+              "endIdx": 347
+            },
+            {
+              "startIdx": 510,
+              "endIdx": 514
+            },
+            {
+              "startIdx": 558,
+              "endIdx": 562
+            },
+            {
+              "startIdx": 825,
+              "endIdx": 829
+            },
+            {
+              "startIdx": 1177,
+              "endIdx": 1181
+            },
+            {
+              "startIdx": 1251,
+              "endIdx": 1255
+            },
+            {
+              "startIdx": 1288,
+              "endIdx": 1292
+            },
+            {
+              "startIdx": 1494,
+              "endIdx": 1498
+            },
+            {
+              "startIdx": 1586,
+              "endIdx": 1590
+            },
+            {
+              "startIdx": 1618,
+              "endIdx": 1622
+            },
+            {
+              "startIdx": 1737,
+              "endIdx": 1741
+            },
+            {
+              "startIdx": 1772,
+              "endIdx": 1776
+            },
+            {
+              "startIdx": 1932,
+              "endIdx": 1936
+            },
+            {
+              "startIdx": 2022,
+              "endIdx": 2026
+            },
+            {
+              "startIdx": 2182,
+              "endIdx": 2186
+            },
+            {
+              "startIdx": 2465,
+              "endIdx": 2469
+            },
+            {
+              "startIdx": 2497,
+              "endIdx": 2501
+            },
+            {
+              "startIdx": 2910,
+              "endIdx": 2914
+            },
+            {
+              "startIdx": 3073,
+              "endIdx": 3077
+            },
+            {
+              "startIdx": 3106,
+              "endIdx": 3110
+            },
+            {
+              "startIdx": 3229,
+              "endIdx": 3233
+            },
+            {
+              "startIdx": 3271,
+              "endIdx": 3275
+            },
+            {
+              "startIdx": 3363,
+              "endIdx": 3367
+            }
+          ],
+          "coachingSuggestion": "Coach suggestion: Insert a silent 1-second breath instead of \"like\"."
+        },
+        {
+          "word": "so",
+          "count": 17,
+          "percentageOfSpeech": 2.2,
+          "isCrutchWord": true,
+          "occurrences": [
+            {
+              "startIdx": 0,
+              "endIdx": 2
+            },
+            {
+              "startIdx": 191,
+              "endIdx": 193
+            },
+            {
+              "startIdx": 433,
+              "endIdx": 435
+            },
+            {
+              "startIdx": 702,
+              "endIdx": 704
+            },
+            {
+              "startIdx": 753,
+              "endIdx": 755
+            },
+            {
+              "startIdx": 1022,
+              "endIdx": 1024
+            },
+            {
+              "startIdx": 1328,
+              "endIdx": 1330
+            },
+            {
+              "startIdx": 1431,
+              "endIdx": 1433
+            },
+            {
+              "startIdx": 1871,
+              "endIdx": 1873
+            },
+            {
+              "startIdx": 1969,
+              "endIdx": 1971
+            },
+            {
+              "startIdx": 2288,
+              "endIdx": 2290
+            },
+            {
+              "startIdx": 2547,
+              "endIdx": 2549
+            },
+            {
+              "startIdx": 2701,
+              "endIdx": 2703
+            },
+            {
+              "startIdx": 3154,
+              "endIdx": 3156
+            },
+            {
+              "startIdx": 3296,
+              "endIdx": 3298
+            },
+            {
+              "startIdx": 3473,
+              "endIdx": 3475
+            },
+            {
+              "startIdx": 3537,
+              "endIdx": 3539
+            }
+          ],
+          "coachingSuggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "word": "really",
+          "count": 9,
+          "percentageOfSpeech": 1.2,
+          "isCrutchWord": true,
+          "occurrences": [
+            {
+              "startIdx": 102,
+              "endIdx": 108
+            },
+            {
+              "startIdx": 110,
+              "endIdx": 116
+            },
+            {
+              "startIdx": 1198,
+              "endIdx": 1204
+            },
+            {
+              "startIdx": 1534,
+              "endIdx": 1540
+            },
+            {
+              "startIdx": 2043,
+              "endIdx": 2049
+            },
+            {
+              "startIdx": 2485,
+              "endIdx": 2491
+            },
+            {
+              "startIdx": 2857,
+              "endIdx": 2863
+            },
+            {
+              "startIdx": 2887,
+              "endIdx": 2893
+            },
+            {
+              "startIdx": 3502,
+              "endIdx": 3508
+            }
+          ],
+          "coachingSuggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "word": "stuff",
+          "count": 7,
+          "percentageOfSpeech": 0.9,
+          "isCrutchWord": true,
+          "occurrences": [
+            {
+              "startIdx": 168,
+              "endIdx": 173
+            },
+            {
+              "startIdx": 590,
+              "endIdx": 595
+            },
+            {
+              "startIdx": 1015,
+              "endIdx": 1020
+            },
+            {
+              "startIdx": 1509,
+              "endIdx": 1514
+            },
+            {
+              "startIdx": 1688,
+              "endIdx": 1693
+            },
+            {
+              "startIdx": 1904,
+              "endIdx": 1909
+            },
+            {
+              "startIdx": 2733,
+              "endIdx": 2738
+            }
+          ],
+          "coachingSuggestion": "Coach suggestion: Too vague. Replace with specific nouns (e.g. \"evidence\", \"findings\", \"materials\")."
+        },
+        {
+          "word": "just",
+          "count": 6,
+          "percentageOfSpeech": 0.8,
+          "isCrutchWord": true,
+          "occurrences": [
+            {
+              "startIdx": 413,
+              "endIdx": 417
+            },
+            {
+              "startIdx": 1441,
+              "endIdx": 1445
+            },
+            {
+              "startIdx": 2142,
+              "endIdx": 2146
+            },
+            {
+              "startIdx": 2492,
+              "endIdx": 2496
+            },
+            {
+              "startIdx": 2709,
+              "endIdx": 2713
+            },
+            {
+              "startIdx": 2901,
+              "endIdx": 2905
+            }
+          ],
+          "coachingSuggestion": "Coach suggestion: Minimizes your credibility. State your recommendations assertively."
+        },
+        {
+          "word": "basically",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": true,
+          "occurrences": [
+            {
+              "startIdx": 1339,
+              "endIdx": 1348
+            },
+            {
+              "startIdx": 2558,
+              "endIdx": 2567
+            }
+          ],
+          "coachingSuggestion": "Coach suggestion: Drop this word. Your point is already authoritative without it."
+        },
+        {
+          "word": "um",
+          "count": 30,
+          "percentageOfSpeech": 3.8,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 38,
+              "endIdx": 40
+            },
+            {
+              "startIdx": 339,
+              "endIdx": 341
+            },
+            {
+              "startIdx": 360,
+              "endIdx": 362
+            },
+            {
+              "startIdx": 403,
+              "endIdx": 405
+            },
+            {
+              "startIdx": 491,
+              "endIdx": 493
+            },
+            {
+              "startIdx": 564,
+              "endIdx": 566
+            },
+            {
+              "startIdx": 651,
+              "endIdx": 653
+            },
+            {
+              "startIdx": 906,
+              "endIdx": 908
+            },
+            {
+              "startIdx": 1114,
+              "endIdx": 1116
+            },
+            {
+              "startIdx": 1217,
+              "endIdx": 1219
+            },
+            {
+              "startIdx": 1367,
+              "endIdx": 1369
+            },
+            {
+              "startIdx": 1421,
+              "endIdx": 1423
+            },
+            {
+              "startIdx": 1641,
+              "endIdx": 1643
+            },
+            {
+              "startIdx": 1857,
+              "endIdx": 1859
+            },
+            {
+              "startIdx": 2018,
+              "endIdx": 2020
+            },
+            {
+              "startIdx": 2188,
+              "endIdx": 2190
+            },
+            {
+              "startIdx": 2279,
+              "endIdx": 2281
+            },
+            {
+              "startIdx": 2376,
+              "endIdx": 2378
+            },
+            {
+              "startIdx": 2590,
+              "endIdx": 2592
+            },
+            {
+              "startIdx": 2740,
+              "endIdx": 2742
+            },
+            {
+              "startIdx": 2848,
+              "endIdx": 2850
+            },
+            {
+              "startIdx": 2958,
+              "endIdx": 2960
+            },
+            {
+              "startIdx": 3035,
+              "endIdx": 3037
+            },
+            {
+              "startIdx": 3092,
+              "endIdx": 3094
+            },
+            {
+              "startIdx": 3216,
+              "endIdx": 3218
+            },
+            {
+              "startIdx": 3286,
+              "endIdx": 3288
+            },
+            {
+              "startIdx": 3411,
+              "endIdx": 3413
+            },
+            {
+              "startIdx": 3482,
+              "endIdx": 3484
+            },
+            {
+              "startIdx": 3599,
+              "endIdx": 3601
+            },
+            {
+              "startIdx": 3857,
+              "endIdx": 3859
+            }
+          ],
+          "coachingSuggestion": "Used 30 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "uh",
+          "count": 15,
+          "percentageOfSpeech": 1.9,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 4,
+              "endIdx": 6
+            },
+            {
+              "startIdx": 138,
+              "endIdx": 140
+            },
+            {
+              "startIdx": 241,
+              "endIdx": 243
+            },
+            {
+              "startIdx": 306,
+              "endIdx": 308
+            },
+            {
+              "startIdx": 423,
+              "endIdx": 425
+            },
+            {
+              "startIdx": 597,
+              "endIdx": 599
+            },
+            {
+              "startIdx": 749,
+              "endIdx": 751
+            },
+            {
+              "startIdx": 841,
+              "endIdx": 843
+            },
+            {
+              "startIdx": 948,
+              "endIdx": 950
+            },
+            {
+              "startIdx": 1466,
+              "endIdx": 1468
+            },
+            {
+              "startIdx": 1568,
+              "endIdx": 1570
+            },
+            {
+              "startIdx": 1839,
+              "endIdx": 1841
+            },
+            {
+              "startIdx": 2895,
+              "endIdx": 2897
+            },
+            {
+              "startIdx": 3008,
+              "endIdx": 3010
+            },
+            {
+              "startIdx": 3661,
+              "endIdx": 3663
+            }
+          ],
+          "coachingSuggestion": "Used 15 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "yeah",
+          "count": 11,
+          "percentageOfSpeech": 1.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 696,
+              "endIdx": 700
+            },
+            {
+              "startIdx": 952,
+              "endIdx": 956
+            },
+            {
+              "startIdx": 1322,
+              "endIdx": 1326
+            },
+            {
+              "startIdx": 1572,
+              "endIdx": 1576
+            },
+            {
+              "startIdx": 1865,
+              "endIdx": 1869
+            },
+            {
+              "startIdx": 2541,
+              "endIdx": 2545
+            },
+            {
+              "startIdx": 3290,
+              "endIdx": 3294
+            },
+            {
+              "startIdx": 3476,
+              "endIdx": 3480
+            },
+            {
+              "startIdx": 3540,
+              "endIdx": 3544
+            },
+            {
+              "startIdx": 3845,
+              "endIdx": 3849
+            },
+            {
+              "startIdx": 3903,
+              "endIdx": 3907
+            }
+          ],
+          "coachingSuggestion": "Used 11 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "okay",
+          "count": 8,
+          "percentageOfSpeech": 1,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 185,
+              "endIdx": 189
+            },
+            {
+              "startIdx": 427,
+              "endIdx": 431
+            },
+            {
+              "startIdx": 1425,
+              "endIdx": 1429
+            },
+            {
+              "startIdx": 2422,
+              "endIdx": 2426
+            },
+            {
+              "startIdx": 2428,
+              "endIdx": 2432
+            },
+            {
+              "startIdx": 2842,
+              "endIdx": 2846
+            },
+            {
+              "startIdx": 3776,
+              "endIdx": 3780
+            },
+            {
+              "startIdx": 3851,
+              "endIdx": 3855
+            }
+          ],
+          "coachingSuggestion": "Used 8 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "ash",
+          "count": 7,
+          "percentageOfSpeech": 0.9,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 57,
+              "endIdx": 60
+            },
+            {
+              "startIdx": 223,
+              "endIdx": 226
+            },
+            {
+              "startIdx": 1037,
+              "endIdx": 1040
+            },
+            {
+              "startIdx": 2200,
+              "endIdx": 2203
+            },
+            {
+              "startIdx": 2316,
+              "endIdx": 2319
+            },
+            {
+              "startIdx": 3325,
+              "endIdx": 3328
+            },
+            {
+              "startIdx": 3581,
+              "endIdx": 3584
+            }
+          ],
+          "coachingSuggestion": "Used 7 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "coach",
+          "count": 7,
+          "percentageOfSpeech": 0.9,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 61,
+              "endIdx": 66
+            },
+            {
+              "startIdx": 227,
+              "endIdx": 232
+            },
+            {
+              "startIdx": 1041,
+              "endIdx": 1046
+            },
+            {
+              "startIdx": 2204,
+              "endIdx": 2209
+            },
+            {
+              "startIdx": 2320,
+              "endIdx": 2325
+            },
+            {
+              "startIdx": 3329,
+              "endIdx": 3334
+            },
+            {
+              "startIdx": 3585,
+              "endIdx": 3590
+            }
+          ],
+          "coachingSuggestion": "Used 7 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "say",
+          "count": 6,
+          "percentageOfSpeech": 0.8,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 355,
+              "endIdx": 358
+            },
+            {
+              "startIdx": 398,
+              "endIdx": 401
+            },
+            {
+              "startIdx": 922,
+              "endIdx": 925
+            },
+            {
+              "startIdx": 2165,
+              "endIdx": 2168
+            },
+            {
+              "startIdx": 2585,
+              "endIdx": 2588
+            },
+            {
+              "startIdx": 3523,
+              "endIdx": 3526
+            }
+          ],
+          "coachingSuggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "now",
+          "count": 6,
+          "percentageOfSpeech": 0.8,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 418,
+              "endIdx": 421
+            },
+            {
+              "startIdx": 1834,
+              "endIdx": 1837
+            },
+            {
+              "startIdx": 2626,
+              "endIdx": 2629
+            },
+            {
+              "startIdx": 2971,
+              "endIdx": 2974
+            },
+            {
+              "startIdx": 3276,
+              "endIdx": 3279
+            },
+            {
+              "startIdx": 3889,
+              "endIdx": 3892
+            }
+          ],
+          "coachingSuggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "going",
+          "count": 5,
+          "percentageOfSpeech": 0.6,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 17,
+              "endIdx": 22
+            },
+            {
+              "startIdx": 2748,
+              "endIdx": 2753
+            },
+            {
+              "startIdx": 3046,
+              "endIdx": 3051
+            },
+            {
+              "startIdx": 3351,
+              "endIdx": 3356
+            },
+            {
+              "startIdx": 3865,
+              "endIdx": 3870
+            }
+          ],
+          "coachingSuggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "know",
+          "count": 5,
+          "percentageOfSpeech": 0.6,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 132,
+              "endIdx": 136
+            },
+            {
+              "startIdx": 835,
+              "endIdx": 839
+            },
+            {
+              "startIdx": 1541,
+              "endIdx": 1545
+            },
+            {
+              "startIdx": 1976,
+              "endIdx": 1980
+            },
+            {
+              "startIdx": 3679,
+              "endIdx": 3683
+            }
+          ],
+          "coachingSuggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "let",
+          "count": 5,
+          "percentageOfSpeech": 0.6,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 655,
+              "endIdx": 658
+            },
+            {
+              "startIdx": 1375,
+              "endIdx": 1378
+            },
+            {
+              "startIdx": 1434,
+              "endIdx": 1437
+            },
+            {
+              "startIdx": 2594,
+              "endIdx": 2597
+            },
+            {
+              "startIdx": 3672,
+              "endIdx": 3675
+            }
+          ],
+          "coachingSuggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "think",
+          "count": 5,
+          "percentageOfSpeech": 0.6,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 742,
+              "endIdx": 747
+            },
+            {
+              "startIdx": 1184,
+              "endIdx": 1189
+            },
+            {
+              "startIdx": 2029,
+              "endIdx": 2034
+            },
+            {
+              "startIdx": 2436,
+              "endIdx": 2441
+            },
+            {
+              "startIdx": 3488,
+              "endIdx": 3493
+            }
+          ],
+          "coachingSuggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "can",
+          "count": 5,
+          "percentageOfSpeech": 0.6,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 760,
+              "endIdx": 763
+            },
+            {
+              "startIdx": 2636,
+              "endIdx": 2639
+            },
+            {
+              "startIdx": 3136,
+              "endIdx": 3139
+            },
+            {
+              "startIdx": 3160,
+              "endIdx": 3163
+            },
+            {
+              "startIdx": 3754,
+              "endIdx": 3757
+            }
+          ],
+          "coachingSuggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "i'm",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 13,
+              "endIdx": 16
+            },
+            {
+              "startIdx": 2744,
+              "endIdx": 2747
+            },
+            {
+              "startIdx": 2962,
+              "endIdx": 2965
+            },
+            {
+              "startIdx": 3861,
+              "endIdx": 3864
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "interface",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 67,
+              "endIdx": 76
+            },
+            {
+              "startIdx": 448,
+              "endIdx": 457
+            },
+            {
+              "startIdx": 1047,
+              "endIdx": 1056
+            },
+            {
+              "startIdx": 3335,
+              "endIdx": 3344
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "us",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 146,
+              "endIdx": 148
+            },
+            {
+              "startIdx": 1379,
+              "endIdx": 1381
+            },
+            {
+              "startIdx": 2340,
+              "endIdx": 2342
+            },
+            {
+              "startIdx": 2598,
+              "endIdx": 2600
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "thing",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 204,
+              "endIdx": 209
+            },
+            {
+              "startIdx": 1605,
+              "endIdx": 1610
+            },
+            {
+              "startIdx": 2326,
+              "endIdx": 2331
+            },
+            {
+              "startIdx": 3838,
+              "endIdx": 3843
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "wait",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 386,
+              "endIdx": 390
+            },
+            {
+              "startIdx": 910,
+              "endIdx": 914
+            },
+            {
+              "startIdx": 1799,
+              "endIdx": 1803
+            },
+            {
+              "startIdx": 2641,
+              "endIdx": 2645
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "time",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 523,
+              "endIdx": 527
+            },
+            {
+              "startIdx": 734,
+              "endIdx": 738
+            },
+            {
+              "startIdx": 900,
+              "endIdx": 904
+            },
+            {
+              "startIdx": 1264,
+              "endIdx": 1268
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "guess",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 544,
+              "endIdx": 549
+            },
+            {
+              "startIdx": 1518,
+              "endIdx": 1523
+            },
+            {
+              "startIdx": 3028,
+              "endIdx": 3033
+            },
+            {
+              "startIdx": 3896,
+              "endIdx": 3901
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "sounding",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 636,
+              "endIdx": 644
+            },
+            {
+              "startIdx": 1728,
+              "endIdx": 1736
+            },
+            {
+              "startIdx": 1763,
+              "endIdx": 1771
+            },
+            {
+              "startIdx": 1810,
+              "endIdx": 1818
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "next",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 679,
+              "endIdx": 683
+            },
+            {
+              "startIdx": 1397,
+              "endIdx": 1401
+            },
+            {
+              "startIdx": 1474,
+              "endIdx": 1478
+            },
+            {
+              "startIdx": 2616,
+              "endIdx": 2620
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "everyone",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 869,
+              "endIdx": 877
+            },
+            {
+              "startIdx": 1225,
+              "endIdx": 1233
+            },
+            {
+              "startIdx": 2442,
+              "endIdx": 2450
+            },
+            {
+              "startIdx": 3390,
+              "endIdx": 3398
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "bad",
+          "count": 4,
+          "percentageOfSpeech": 0.5,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1090,
+              "endIdx": 1093
+            },
+            {
+              "startIdx": 2120,
+              "endIdx": 2123
+            },
+            {
+              "startIdx": 2283,
+              "endIdx": 2286
+            },
+            {
+              "startIdx": 3625,
+              "endIdx": 3628
+            }
+          ],
+          "coachingSuggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "word": "talk",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 26,
+              "endIdx": 30
+            },
+            {
+              "startIdx": 2396,
+              "endIdx": 2400
+            },
+            {
+              "startIdx": 2717,
+              "endIdx": 2721
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "important",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 117,
+              "endIdx": 126
+            },
+            {
+              "startIdx": 1150,
+              "endIdx": 1159
+            },
+            {
+              "startIdx": 2404,
+              "endIdx": 2413
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "people",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 262,
+              "endIdx": 268
+            },
+            {
+              "startIdx": 1121,
+              "endIdx": 1127
+            },
+            {
+              "startIdx": 2414,
+              "endIdx": 2420
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "better",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 286,
+              "endIdx": 292
+            },
+            {
+              "startIdx": 779,
+              "endIdx": 785
+            },
+            {
+              "startIdx": 1293,
+              "endIdx": 1299
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "much",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 368,
+              "endIdx": 372
+            },
+            {
+              "startIdx": 2683,
+              "endIdx": 2687
+            },
+            {
+              "startIdx": 3224,
+              "endIdx": 3228
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "anyway",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 436,
+              "endIdx": 442
+            },
+            {
+              "startIdx": 958,
+              "endIdx": 964
+            },
+            {
+              "startIdx": 3782,
+              "endIdx": 3788
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "screen",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 503,
+              "endIdx": 509
+            },
+            {
+              "startIdx": 2527,
+              "endIdx": 2533
+            },
+            {
+              "startIdx": 2803,
+              "endIdx": 2809
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "speaking",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 789,
+              "endIdx": 797
+            },
+            {
+              "startIdx": 2127,
+              "endIdx": 2135
+            },
+            {
+              "startIdx": 3437,
+              "endIdx": 3445
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "super",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 995,
+              "endIdx": 1000
+            },
+            {
+              "startIdx": 2915,
+              "endIdx": 2920
+            },
+            {
+              "startIdx": 3257,
+              "endIdx": 3262
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "slide",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1402,
+              "endIdx": 1407
+            },
+            {
+              "startIdx": 1479,
+              "endIdx": 1484
+            },
+            {
+              "startIdx": 2992,
+              "endIdx": 2997
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "will",
+          "count": 3,
+          "percentageOfSpeech": 0.4,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 2210,
+              "endIdx": 2214
+            },
+            {
+              "startIdx": 2239,
+              "endIdx": 2243
+            },
+            {
+              "startIdx": 3725,
+              "endIdx": 3729
+            }
+          ],
+          "coachingSuggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "word": "thingy",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 77,
+              "endIdx": 83
+            },
+            {
+              "startIdx": 3591,
+              "endIdx": 3597
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "mean",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 91,
+              "endIdx": 95
+            },
+            {
+              "startIdx": 300,
+              "endIdx": 304
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "it's",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 97,
+              "endIdx": 101
+            },
+            {
+              "startIdx": 3346,
+              "endIdx": 3350
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "help",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 257,
+              "endIdx": 261
+            },
+            {
+              "startIdx": 2335,
+              "endIdx": 2339
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "whatever",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 376,
+              "endIdx": 384
+            },
+            {
+              "startIdx": 3713,
+              "endIdx": 3721
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "something",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 531,
+              "endIdx": 540
+            },
+            {
+              "startIdx": 1948,
+              "endIdx": 1957
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "uses",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 553,
+              "endIdx": 557
+            },
+            {
+              "startIdx": 1581,
+              "endIdx": 1585
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "figure",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 604,
+              "endIdx": 610
+            },
+            {
+              "startIdx": 3140,
+              "endIdx": 3146
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "nervous",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 625,
+              "endIdx": 632
+            },
+            {
+              "startIdx": 3263,
+              "endIdx": 3270
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "good",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 645,
+              "endIdx": 649
+            },
+            {
+              "startIdx": 2169,
+              "endIdx": 2173
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "see",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 662,
+              "endIdx": 665
+            },
+            {
+              "startIdx": 764,
+              "endIdx": 767
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "get",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 775,
+              "endIdx": 778
+            },
+            {
+              "startIdx": 3253,
+              "endIdx": 3256
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "filler",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 851,
+              "endIdx": 857
+            },
+            {
+              "startIdx": 926,
+              "endIdx": 932
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "words",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 858,
+              "endIdx": 863
+            },
+            {
+              "startIdx": 933,
+              "endIdx": 938
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "talking",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1097,
+              "endIdx": 1104
+            },
+            {
+              "startIdx": 2783,
+              "endIdx": 2790
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "tool",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1211,
+              "endIdx": 1215
+            },
+            {
+              "startIdx": 3381,
+              "endIdx": 3385
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "use",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1237,
+              "endIdx": 1240
+            },
+            {
+              "startIdx": 2458,
+              "endIdx": 2461
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "every",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1241,
+              "endIdx": 1246
+            },
+            {
+              "startIdx": 2470,
+              "endIdx": 2475
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "day",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1247,
+              "endIdx": 1250
+            },
+            {
+              "startIdx": 2476,
+              "endIdx": 2479
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "part",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1361,
+              "endIdx": 1365
+            },
+            {
+              "startIdx": 2621,
+              "endIdx": 2625
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "move",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1382,
+              "endIdx": 1386
+            },
+            {
+              "startIdx": 2601,
+              "endIdx": 2605
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "tells",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1707,
+              "endIdx": 1712
+            },
+            {
+              "startIdx": 2099,
+              "endIdx": 2104
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "boring",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1742,
+              "endIdx": 1748
+            },
+            {
+              "startIdx": 3632,
+              "endIdx": 3638
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "slow",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1793,
+              "endIdx": 1797
+            },
+            {
+              "startIdx": 1823,
+              "endIdx": 1827
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "crazy",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 1898,
+              "endIdx": 1903
+            },
+            {
+              "startIdx": 2754,
+              "endIdx": 2759
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "helpful",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 2059,
+              "endIdx": 2066
+            },
+            {
+              "startIdx": 2504,
+              "endIdx": 2511
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "ever",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 2230,
+              "endIdx": 2234
+            },
+            {
+              "startIdx": 3461,
+              "endIdx": 3465
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "tell",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 2244,
+              "endIdx": 2248
+            },
+            {
+              "startIdx": 3164,
+              "endIdx": 3168
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "anymore",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 2664,
+              "endIdx": 2671
+            },
+            {
+              "startIdx": 3446,
+              "endIdx": 3453
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "listening",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 2827,
+              "endIdx": 2836
+            },
+            {
+              "startIdx": 3801,
+              "endIdx": 3810
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        },
+        {
+          "word": "future",
+          "count": 2,
+          "percentageOfSpeech": 0.3,
+          "isCrutchWord": false,
+          "occurrences": [
+            {
+              "startIdx": 3012,
+              "endIdx": 3018
+            },
+            {
+              "startIdx": 3311,
+              "endIdx": 3317
+            }
+          ],
+          "coachingSuggestion": "Repeated 2 times across your speech."
+        }
+      ],
+      "vocalDynamicScore": 85,
+      "pitchVariationHz": 50,
+      "pitchVariationScore": 86,
+      "loudnessVariationScore": 84,
+      "vocalEmphasisScore": 83,
+      "waveformPeaks": [
+        0.869,
+        1,
+        1,
+        1,
+        0.507,
+        0.517,
+        0.536,
+        0.881,
+        0.947,
+        0.982,
+        1,
+        1,
+        0.718,
+        0.642,
+        0.869,
+        0.721,
+        0.948,
+        1,
+        0.957,
+        0.903,
+        0.984,
+        0.842,
+        0.939,
+        0.911,
+        0.831,
+        1,
+        0.637,
+        0.827,
+        0.683,
+        1,
+        0.721,
+        1,
+        0.722,
+        0.611,
+        0.995,
+        0.729,
+        0.907,
+        0.775,
+        0.772,
+        1,
+        1,
+        0.924,
+        0.852,
+        0.821,
+        1,
+        1,
+        0.924,
+        1,
+        0.936,
+        1,
+        0.916,
+        1,
+        1,
+        0.768,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0.966,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0.866,
+        1,
+        0.889,
+        0.815,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0.945,
+        1,
+        1,
+        0.719,
+        1,
+        0.682,
+        1,
+        0.628,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0.851,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0.93,
+        0.709,
+        0.95,
+        0.529,
+        0.916,
+        0.766,
+        1,
+        1,
+        0.858,
+        0.823,
+        0.688,
+        1,
+        0.893,
+        0.629,
+        0.625,
+        0.575,
+        0.567,
+        0.08,
+        0.08
+      ],
+      "highlightSpans": [
+        {
+          "startIdx": 4,
+          "endIdx": 6,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 8,
+          "endIdx": 12,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 38,
+          "endIdx": 40,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 89,
+          "endIdx": 95,
+          "type": "filler",
+          "text": "I mean",
+          "explanation": "Filler word/phrase (\"I mean\") that adds verbal clutter without advancing your point.",
+          "suggestion": "Replace \"I mean\" with a silent 0.5–1 second pause to sound more composed."
+        },
+        {
+          "startIdx": 110,
+          "endIdx": 116,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 128,
+          "endIdx": 136,
+          "type": "filler",
+          "text": "you know",
+          "explanation": "Verbal check-in phrase that adds clutter without new meaning.",
+          "suggestion": "State your point directly and let the audience absorb it."
+        },
+        {
+          "startIdx": 138,
+          "endIdx": 140,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 174,
+          "endIdx": 178,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 191,
+          "endIdx": 193,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 223,
+          "endIdx": 232,
+          "type": "repetition",
+          "text": "Ash Coach",
+          "explanation": "Repeated phrase: \"ash coach\" was used 7 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"ash coach\"."
+        },
+        {
+          "startIdx": 241,
+          "endIdx": 243,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 298,
+          "endIdx": 304,
+          "type": "filler",
+          "text": "I mean",
+          "explanation": "Filler word/phrase (\"I mean\") that adds verbal clutter without advancing your point.",
+          "suggestion": "Replace \"I mean\" with a silent 0.5–1 second pause to sound more composed."
+        },
+        {
+          "startIdx": 306,
+          "endIdx": 308,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 339,
+          "endIdx": 341,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 343,
+          "endIdx": 347,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 360,
+          "endIdx": 362,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 403,
+          "endIdx": 405,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 423,
+          "endIdx": 425,
+          "type": "filler",
+          "text": "Uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 433,
+          "endIdx": 435,
+          "type": "repetition",
+          "text": "So",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 491,
+          "endIdx": 493,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 510,
+          "endIdx": 514,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 558,
+          "endIdx": 562,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 564,
+          "endIdx": 566,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 586,
+          "endIdx": 595,
+          "type": "repetition",
+          "text": "and stuff",
+          "explanation": "Repeated phrase: \"and stuff\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"and stuff\"."
+        },
+        {
+          "startIdx": 597,
+          "endIdx": 599,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 651,
+          "endIdx": 653,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 702,
+          "endIdx": 704,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 749,
+          "endIdx": 751,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 753,
+          "endIdx": 755,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 825,
+          "endIdx": 829,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 831,
+          "endIdx": 839,
+          "type": "filler",
+          "text": "you know",
+          "explanation": "Verbal check-in phrase that adds clutter without new meaning.",
+          "suggestion": "State your point directly and let the audience absorb it."
+        },
+        {
+          "startIdx": 841,
+          "endIdx": 843,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 900,
+          "endIdx": 904,
+          "type": "repetition",
+          "text": "time",
+          "explanation": "Repeated word: \"time\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 906,
+          "endIdx": 908,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 922,
+          "endIdx": 925,
+          "type": "repetition",
+          "text": "say",
+          "explanation": "Repeated word: \"say\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 948,
+          "endIdx": 950,
+          "type": "filler",
+          "text": "Uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 1011,
+          "endIdx": 1020,
+          "type": "repetition",
+          "text": "and stuff",
+          "explanation": "Repeated phrase: \"and stuff\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"and stuff\"."
+        },
+        {
+          "startIdx": 1022,
+          "endIdx": 1024,
+          "type": "repetition",
+          "text": "So",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 1037,
+          "endIdx": 1046,
+          "type": "repetition",
+          "text": "Ash Coach",
+          "explanation": "Repeated phrase: \"ash coach\" was used 7 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"ash coach\"."
+        },
+        {
+          "startIdx": 1047,
+          "endIdx": 1056,
+          "type": "repetition",
+          "text": "interface",
+          "explanation": "Repeated word: \"interface\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1114,
+          "endIdx": 1116,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 1177,
+          "endIdx": 1181,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1198,
+          "endIdx": 1204,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 1217,
+          "endIdx": 1219,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 1251,
+          "endIdx": 1255,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1264,
+          "endIdx": 1268,
+          "type": "repetition",
+          "text": "time",
+          "explanation": "Repeated word: \"time\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1288,
+          "endIdx": 1292,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1293,
+          "endIdx": 1299,
+          "type": "repetition",
+          "text": "better",
+          "explanation": "Repeated word: \"better\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 1322,
+          "endIdx": 1330,
+          "type": "repetition",
+          "text": "Yeah, so",
+          "explanation": "Repeated phrase: \"yeah so\" was used 5 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"yeah so\"."
+        },
+        {
+          "startIdx": 1339,
+          "endIdx": 1348,
+          "type": "filler",
+          "text": "basically",
+          "explanation": "Crutch word that can make complex points sound overly casual.",
+          "suggestion": "Start directly with the core takeaway instead of \"basically\"."
+        },
+        {
+          "startIdx": 1367,
+          "endIdx": 1369,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 1393,
+          "endIdx": 1401,
+          "type": "repetition",
+          "text": "the next",
+          "explanation": "Repeated phrase: \"the next\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"the next\"."
+        },
+        {
+          "startIdx": 1421,
+          "endIdx": 1423,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 1425,
+          "endIdx": 1429,
+          "type": "repetition",
+          "text": "okay",
+          "explanation": "Repeated word: \"okay\" appears 8 times (1% of your presentation).",
+          "suggestion": "Used 8 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1431,
+          "endIdx": 1433,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 1434,
+          "endIdx": 1437,
+          "type": "repetition",
+          "text": "let",
+          "explanation": "Repeated word: \"let\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1441,
+          "endIdx": 1445,
+          "type": "repetition",
+          "text": "just",
+          "explanation": "Overused crutch word: \"just\" appears 6 times (0.8% of words).",
+          "suggestion": "Coach suggestion: Minimizes your credibility. State your recommendations assertively."
+        },
+        {
+          "startIdx": 1466,
+          "endIdx": 1468,
+          "type": "filler",
+          "text": "Uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 1470,
+          "endIdx": 1478,
+          "type": "repetition",
+          "text": "the next",
+          "explanation": "Repeated phrase: \"the next\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"the next\"."
+        },
+        {
+          "startIdx": 1494,
+          "endIdx": 1498,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1509,
+          "endIdx": 1514,
+          "type": "repetition",
+          "text": "stuff",
+          "explanation": "Overused crutch word: \"stuff\" appears 7 times (0.9% of words).",
+          "suggestion": "Coach suggestion: Too vague. Replace with specific nouns (e.g. \"evidence\", \"findings\", \"materials\")."
+        },
+        {
+          "startIdx": 1534,
+          "endIdx": 1540,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 1541,
+          "endIdx": 1545,
+          "type": "repetition",
+          "text": "know",
+          "explanation": "Repeated word: \"know\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1568,
+          "endIdx": 1570,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 1572,
+          "endIdx": 1576,
+          "type": "repetition",
+          "text": "yeah",
+          "explanation": "Repeated word: \"yeah\" appears 11 times (1.4% of your presentation).",
+          "suggestion": "Used 11 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1586,
+          "endIdx": 1590,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1618,
+          "endIdx": 1622,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1641,
+          "endIdx": 1643,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 1684,
+          "endIdx": 1693,
+          "type": "repetition",
+          "text": "and stuff",
+          "explanation": "Repeated phrase: \"and stuff\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"and stuff\"."
+        },
+        {
+          "startIdx": 1737,
+          "endIdx": 1741,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1763,
+          "endIdx": 1771,
+          "type": "repetition",
+          "text": "sounding",
+          "explanation": "Repeated word: \"sounding\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1772,
+          "endIdx": 1776,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1799,
+          "endIdx": 1803,
+          "type": "repetition",
+          "text": "Wait",
+          "explanation": "Repeated word: \"wait\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1810,
+          "endIdx": 1818,
+          "type": "repetition",
+          "text": "sounding",
+          "explanation": "Repeated word: \"sounding\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 1828,
+          "endIdx": 1833,
+          "type": "filler",
+          "text": "right",
+          "explanation": "Filler word/phrase (\"right\") that adds verbal clutter without advancing your point.",
+          "suggestion": "Replace \"right\" with a silent 0.5–1 second pause to sound more composed."
+        },
+        {
+          "startIdx": 1839,
+          "endIdx": 1841,
+          "type": "filler",
+          "text": "Uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 1857,
+          "endIdx": 1859,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 1865,
+          "endIdx": 1873,
+          "type": "repetition",
+          "text": "yeah, so",
+          "explanation": "Repeated phrase: \"yeah so\" was used 5 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"yeah so\"."
+        },
+        {
+          "startIdx": 1904,
+          "endIdx": 1909,
+          "type": "repetition",
+          "text": "stuff",
+          "explanation": "Overused crutch word: \"stuff\" appears 7 times (0.9% of words).",
+          "suggestion": "Coach suggestion: Too vague. Replace with specific nouns (e.g. \"evidence\", \"findings\", \"materials\")."
+        },
+        {
+          "startIdx": 1932,
+          "endIdx": 1936,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 1969,
+          "endIdx": 1971,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 1972,
+          "endIdx": 1980,
+          "type": "filler",
+          "text": "you know",
+          "explanation": "Verbal check-in phrase that adds clutter without new meaning.",
+          "suggestion": "State your point directly and let the audience absorb it."
+        },
+        {
+          "startIdx": 2018,
+          "endIdx": 2020,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2022,
+          "endIdx": 2026,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 2029,
+          "endIdx": 2034,
+          "type": "repetition",
+          "text": "think",
+          "explanation": "Repeated word: \"think\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2043,
+          "endIdx": 2049,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 2067,
+          "endIdx": 2075,
+          "type": "filler",
+          "text": "actually",
+          "explanation": "Qualifying filler word often used out of habit.",
+          "suggestion": "Remove \"actually\" to make your statement sound more authoritative."
+        },
+        {
+          "startIdx": 2142,
+          "endIdx": 2146,
+          "type": "repetition",
+          "text": "just",
+          "explanation": "Overused crutch word: \"just\" appears 6 times (0.8% of words).",
+          "suggestion": "Coach suggestion: Minimizes your credibility. State your recommendations assertively."
+        },
+        {
+          "startIdx": 2165,
+          "endIdx": 2168,
+          "type": "repetition",
+          "text": "say",
+          "explanation": "Repeated word: \"say\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2182,
+          "endIdx": 2186,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 2188,
+          "endIdx": 2190,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2200,
+          "endIdx": 2209,
+          "type": "repetition",
+          "text": "Ash Coach",
+          "explanation": "Repeated phrase: \"ash coach\" was used 7 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"ash coach\"."
+        },
+        {
+          "startIdx": 2279,
+          "endIdx": 2281,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2283,
+          "endIdx": 2286,
+          "type": "repetition",
+          "text": "bad",
+          "explanation": "Repeated word: \"bad\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2288,
+          "endIdx": 2295,
+          "type": "repetition",
+          "text": "So that",
+          "explanation": "Repeated phrase: \"so that\" was used 5 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"so that\"."
+        },
+        {
+          "startIdx": 2316,
+          "endIdx": 2325,
+          "type": "repetition",
+          "text": "Ash Coach",
+          "explanation": "Repeated phrase: \"ash coach\" was used 7 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"ash coach\"."
+        },
+        {
+          "startIdx": 2326,
+          "endIdx": 2331,
+          "type": "repetition",
+          "text": "thing",
+          "explanation": "Repeated word: \"thing\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2340,
+          "endIdx": 2342,
+          "type": "repetition",
+          "text": "us",
+          "explanation": "Repeated word: \"us\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2376,
+          "endIdx": 2378,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2404,
+          "endIdx": 2413,
+          "type": "repetition",
+          "text": "important",
+          "explanation": "Repeated word: \"important\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 2414,
+          "endIdx": 2420,
+          "type": "repetition",
+          "text": "people",
+          "explanation": "Repeated word: \"people\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 2422,
+          "endIdx": 2432,
+          "type": "false_start",
+          "text": "Okay, okay",
+          "explanation": "False start: immediate word repetition (\"Okay, okay\").",
+          "suggestion": "If you stumble on a word, pause silently for half a second instead of repeating it."
+        },
+        {
+          "startIdx": 2436,
+          "endIdx": 2441,
+          "type": "repetition",
+          "text": "think",
+          "explanation": "Repeated word: \"think\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2442,
+          "endIdx": 2450,
+          "type": "repetition",
+          "text": "everyone",
+          "explanation": "Repeated word: \"everyone\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2465,
+          "endIdx": 2469,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 2485,
+          "endIdx": 2491,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 2492,
+          "endIdx": 2496,
+          "type": "repetition",
+          "text": "just",
+          "explanation": "Overused crutch word: \"just\" appears 6 times (0.8% of words).",
+          "suggestion": "Coach suggestion: Minimizes your credibility. State your recommendations assertively."
+        },
+        {
+          "startIdx": 2497,
+          "endIdx": 2501,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 2541,
+          "endIdx": 2549,
+          "type": "repetition",
+          "text": "Yeah, so",
+          "explanation": "Repeated phrase: \"yeah so\" was used 5 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"yeah so\"."
+        },
+        {
+          "startIdx": 2558,
+          "endIdx": 2567,
+          "type": "filler",
+          "text": "basically",
+          "explanation": "Crutch word that can make complex points sound overly casual.",
+          "suggestion": "Start directly with the core takeaway instead of \"basically\"."
+        },
+        {
+          "startIdx": 2585,
+          "endIdx": 2588,
+          "type": "repetition",
+          "text": "say",
+          "explanation": "Repeated word: \"say\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2590,
+          "endIdx": 2592,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2594,
+          "endIdx": 2597,
+          "type": "repetition",
+          "text": "let",
+          "explanation": "Repeated word: \"let\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2598,
+          "endIdx": 2600,
+          "type": "repetition",
+          "text": "us",
+          "explanation": "Repeated word: \"us\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2612,
+          "endIdx": 2620,
+          "type": "repetition",
+          "text": "the next",
+          "explanation": "Repeated phrase: \"the next\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"the next\"."
+        },
+        {
+          "startIdx": 2626,
+          "endIdx": 2629,
+          "type": "repetition",
+          "text": "now",
+          "explanation": "Repeated word: \"now\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2641,
+          "endIdx": 2645,
+          "type": "repetition",
+          "text": "Wait",
+          "explanation": "Repeated word: \"wait\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2701,
+          "endIdx": 2703,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 2709,
+          "endIdx": 2713,
+          "type": "repetition",
+          "text": "just",
+          "explanation": "Overused crutch word: \"just\" appears 6 times (0.8% of words).",
+          "suggestion": "Coach suggestion: Minimizes your credibility. State your recommendations assertively."
+        },
+        {
+          "startIdx": 2717,
+          "endIdx": 2721,
+          "type": "repetition",
+          "text": "talk",
+          "explanation": "Repeated word: \"talk\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 2733,
+          "endIdx": 2738,
+          "type": "repetition",
+          "text": "stuff",
+          "explanation": "Overused crutch word: \"stuff\" appears 7 times (0.9% of words).",
+          "suggestion": "Coach suggestion: Too vague. Replace with specific nouns (e.g. \"evidence\", \"findings\", \"materials\")."
+        },
+        {
+          "startIdx": 2740,
+          "endIdx": 2742,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2744,
+          "endIdx": 2753,
+          "type": "repetition",
+          "text": "I'm going",
+          "explanation": "Repeated phrase: \"i'm going\" was used 3 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"i'm going\"."
+        },
+        {
+          "startIdx": 2803,
+          "endIdx": 2809,
+          "type": "repetition",
+          "text": "screen",
+          "explanation": "Repeated word: \"screen\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 2842,
+          "endIdx": 2846,
+          "type": "repetition",
+          "text": "Okay",
+          "explanation": "Repeated word: \"okay\" appears 8 times (1% of your presentation).",
+          "suggestion": "Used 8 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2848,
+          "endIdx": 2850,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2857,
+          "endIdx": 2863,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 2887,
+          "endIdx": 2893,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 2895,
+          "endIdx": 2897,
+          "type": "filler",
+          "text": "Uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 2901,
+          "endIdx": 2905,
+          "type": "repetition",
+          "text": "just",
+          "explanation": "Overused crutch word: \"just\" appears 6 times (0.8% of words).",
+          "suggestion": "Coach suggestion: Minimizes your credibility. State your recommendations assertively."
+        },
+        {
+          "startIdx": 2910,
+          "endIdx": 2914,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 2958,
+          "endIdx": 2960,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 2962,
+          "endIdx": 2965,
+          "type": "repetition",
+          "text": "I'm",
+          "explanation": "Repeated word: \"i'm\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2971,
+          "endIdx": 2974,
+          "type": "repetition",
+          "text": "now",
+          "explanation": "Repeated word: \"now\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 2992,
+          "endIdx": 2997,
+          "type": "repetition",
+          "text": "slide",
+          "explanation": "Repeated word: \"slide\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 3008,
+          "endIdx": 3010,
+          "type": "filler",
+          "text": "uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 3028,
+          "endIdx": 3033,
+          "type": "repetition",
+          "text": "guess",
+          "explanation": "Repeated word: \"guess\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3035,
+          "endIdx": 3037,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3046,
+          "endIdx": 3054,
+          "type": "repetition",
+          "text": "going to",
+          "explanation": "Repeated phrase: \"going to\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"going to\"."
+        },
+        {
+          "startIdx": 3073,
+          "endIdx": 3077,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 3092,
+          "endIdx": 3094,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3106,
+          "endIdx": 3110,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 3136,
+          "endIdx": 3139,
+          "type": "repetition",
+          "text": "can",
+          "explanation": "Repeated word: \"can\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3154,
+          "endIdx": 3156,
+          "type": "repetition",
+          "text": "so",
+          "explanation": "Overused crutch word: \"so\" appears 17 times (2.2% of words).",
+          "suggestion": "Coach suggestion: Avoid opening every new thought with \"so\". Pause instead."
+        },
+        {
+          "startIdx": 3160,
+          "endIdx": 3163,
+          "type": "repetition",
+          "text": "can",
+          "explanation": "Repeated word: \"can\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3216,
+          "endIdx": 3218,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3224,
+          "endIdx": 3228,
+          "type": "repetition",
+          "text": "much",
+          "explanation": "Repeated word: \"much\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 3229,
+          "endIdx": 3233,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 3257,
+          "endIdx": 3262,
+          "type": "repetition",
+          "text": "super",
+          "explanation": "Repeated word: \"super\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 3271,
+          "endIdx": 3275,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 3276,
+          "endIdx": 3279,
+          "type": "repetition",
+          "text": "now",
+          "explanation": "Repeated word: \"now\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3286,
+          "endIdx": 3288,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3290,
+          "endIdx": 3298,
+          "type": "repetition",
+          "text": "yeah, so",
+          "explanation": "Repeated phrase: \"yeah so\" was used 5 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"yeah so\"."
+        },
+        {
+          "startIdx": 3325,
+          "endIdx": 3334,
+          "type": "repetition",
+          "text": "Ash Coach",
+          "explanation": "Repeated phrase: \"ash coach\" was used 7 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"ash coach\"."
+        },
+        {
+          "startIdx": 3335,
+          "endIdx": 3344,
+          "type": "repetition",
+          "text": "interface",
+          "explanation": "Repeated word: \"interface\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3351,
+          "endIdx": 3359,
+          "type": "repetition",
+          "text": "going to",
+          "explanation": "Repeated phrase: \"going to\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"going to\"."
+        },
+        {
+          "startIdx": 3363,
+          "endIdx": 3367,
+          "type": "filler",
+          "text": "like",
+          "explanation": "Conversational filler that weakens precision in formal presentations.",
+          "suggestion": "Drop \"like\" or replace with \"for example\" or \"such as\" when giving examples."
+        },
+        {
+          "startIdx": 3390,
+          "endIdx": 3398,
+          "type": "repetition",
+          "text": "everyone",
+          "explanation": "Repeated word: \"everyone\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3411,
+          "endIdx": 3413,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3437,
+          "endIdx": 3445,
+          "type": "repetition",
+          "text": "speaking",
+          "explanation": "Repeated word: \"speaking\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 3473,
+          "endIdx": 3480,
+          "type": "filler",
+          "text": "So yeah",
+          "explanation": "Filler word/phrase (\"So yeah\") that adds verbal clutter without advancing your point.",
+          "suggestion": "Replace \"So yeah\" with a silent 0.5–1 second pause to sound more composed."
+        },
+        {
+          "startIdx": 3482,
+          "endIdx": 3484,
+          "type": "filler",
+          "text": "um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3488,
+          "endIdx": 3493,
+          "type": "repetition",
+          "text": "think",
+          "explanation": "Repeated word: \"think\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3502,
+          "endIdx": 3508,
+          "type": "repetition",
+          "text": "really",
+          "explanation": "Overused crutch word: \"really\" appears 9 times (1.2% of words).",
+          "suggestion": "Coach suggestion: Remove \"really\" to sound more confident and decisive."
+        },
+        {
+          "startIdx": 3523,
+          "endIdx": 3526,
+          "type": "repetition",
+          "text": "say",
+          "explanation": "Repeated word: \"say\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3537,
+          "endIdx": 3544,
+          "type": "filler",
+          "text": "So yeah",
+          "explanation": "Filler word/phrase (\"So yeah\") that adds verbal clutter without advancing your point.",
+          "suggestion": "Replace \"So yeah\" with a silent 0.5–1 second pause to sound more composed."
+        },
+        {
+          "startIdx": 3581,
+          "endIdx": 3590,
+          "type": "repetition",
+          "text": "Ash Coach",
+          "explanation": "Repeated phrase: \"ash coach\" was used 7 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"ash coach\"."
+        },
+        {
+          "startIdx": 3599,
+          "endIdx": 3601,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3625,
+          "endIdx": 3628,
+          "type": "repetition",
+          "text": "bad",
+          "explanation": "Repeated word: \"bad\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3661,
+          "endIdx": 3663,
+          "type": "filler",
+          "text": "Uh",
+          "explanation": "Vocalized pause that interrupts sentence flow.",
+          "suggestion": "Pause silently for a beat—audiences perceive silent pauses as confidence."
+        },
+        {
+          "startIdx": 3672,
+          "endIdx": 3675,
+          "type": "repetition",
+          "text": "let",
+          "explanation": "Repeated word: \"let\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3679,
+          "endIdx": 3683,
+          "type": "repetition",
+          "text": "know",
+          "explanation": "Repeated word: \"know\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3725,
+          "endIdx": 3729,
+          "type": "repetition",
+          "text": "will",
+          "explanation": "Repeated word: \"will\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 3754,
+          "endIdx": 3757,
+          "type": "repetition",
+          "text": "can",
+          "explanation": "Repeated word: \"can\" appears 5 times (0.6% of your presentation).",
+          "suggestion": "Used 5 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3776,
+          "endIdx": 3780,
+          "type": "repetition",
+          "text": "Okay",
+          "explanation": "Repeated word: \"okay\" appears 8 times (1% of your presentation).",
+          "suggestion": "Used 8 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3782,
+          "endIdx": 3788,
+          "type": "repetition",
+          "text": "anyway",
+          "explanation": "Repeated word: \"anyway\" appears 3 times (0.4% of your presentation).",
+          "suggestion": "Repeated 3 times across your speech."
+        },
+        {
+          "startIdx": 3838,
+          "endIdx": 3843,
+          "type": "repetition",
+          "text": "thing",
+          "explanation": "Repeated word: \"thing\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3845,
+          "endIdx": 3849,
+          "type": "repetition",
+          "text": "Yeah",
+          "explanation": "Repeated word: \"yeah\" appears 11 times (1.4% of your presentation).",
+          "suggestion": "Used 11 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3851,
+          "endIdx": 3855,
+          "type": "repetition",
+          "text": "okay",
+          "explanation": "Repeated word: \"okay\" appears 8 times (1% of your presentation).",
+          "suggestion": "Used 8 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3857,
+          "endIdx": 3859,
+          "type": "filler",
+          "text": "Um",
+          "explanation": "Hesitation sound used while searching for the next word.",
+          "suggestion": "Close your mouth and take a silent half-second breath instead of saying \"um\"."
+        },
+        {
+          "startIdx": 3861,
+          "endIdx": 3864,
+          "type": "repetition",
+          "text": "I'm",
+          "explanation": "Repeated word: \"i'm\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3865,
+          "endIdx": 3873,
+          "type": "repetition",
+          "text": "going to",
+          "explanation": "Repeated phrase: \"going to\" was used 4 times in your presentation.",
+          "suggestion": "Vary your phrasing or use a concise synonym instead of repeating \"going to\"."
+        },
+        {
+          "startIdx": 3889,
+          "endIdx": 3892,
+          "type": "repetition",
+          "text": "now",
+          "explanation": "Repeated word: \"now\" appears 6 times (0.8% of your presentation).",
+          "suggestion": "Used 6 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3896,
+          "endIdx": 3901,
+          "type": "repetition",
+          "text": "guess",
+          "explanation": "Repeated word: \"guess\" appears 4 times (0.5% of your presentation).",
+          "suggestion": "Used 4 times. Consider synonyms to bring variety to your presentation."
+        },
+        {
+          "startIdx": 3903,
+          "endIdx": 3907,
+          "type": "repetition",
+          "text": "Yeah",
+          "explanation": "Repeated word: \"yeah\" appears 11 times (1.4% of your presentation).",
+          "suggestion": "Used 11 times. Consider synonyms to bring variety to your presentation."
+        }
+      ],
+      "clarityAnalysis": {
+        "available": false,
+        "unavailableReason": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}",
+        "unclearWords": [],
+        "suggestions": []
+      },
+      "personalizedFeedback": {
+        "available": false,
+        "unavailableReason": "{\"error\":{\"code\":503,\"message\":\"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\"status\":\"UNAVAILABLE\"}}",
+        "strongestAreas": [],
+        "weakestAreas": [],
+        "suggestions": []
+      },
+      "isDemo": false,
+      "questionnaire": {
+        "feedbackClear": 5,
+        "feedbackUseful": 5,
+        "feelMoreConfident": 5,
+        "submittedAt": 1795774230917
+      }
+    }
+  ]
+}

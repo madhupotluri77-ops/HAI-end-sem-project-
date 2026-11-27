@@ -1,21 +1,36 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { TalkTypeConfig, formatTime } from '../config/talkTypes';
-import { Mic, Square, AlertCircle, ArrowLeft, Loader2, Sparkles, Volume2 } from 'lucide-react';
+import { ErrorNotice } from '../types/speech';
+import {
+  Mic,
+  Square,
+  AlertCircle,
+  ArrowLeft,
+  Loader2,
+  Sparkles,
+  Volume2,
+  WifiOff,
+  MicOff,
+} from 'lucide-react';
 
 interface RecordScreenProps {
+  participantId: string;
   talkConfig: TalkTypeConfig;
   onRecordingComplete: (audioBlob: Blob) => void;
   onCancel: () => void;
+  onTryDemo?: () => void;
   isAnalysing: boolean;
   analysisStage: string;
-  analysisError: string | null;
+  analysisError: ErrorNotice | null;
   onClearError: () => void;
 }
 
 export const RecordScreen: React.FC<RecordScreenProps> = ({
+  participantId,
   talkConfig,
   onRecordingComplete,
   onCancel,
+  onTryDemo,
   isAnalysing,
   analysisStage,
   analysisError,
@@ -24,7 +39,7 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [volumeLevel, setVolumeLevel] = useState(0); // 0 to 100
-  const [micError, setMicError] = useState<string | null>(null);
+  const [micError, setMicError] = useState<ErrorNotice | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -104,7 +119,6 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         sum += dataArray[i];
       }
       const avg = sum / dataArray.length;
-      // Map avg (0-255) to 0-100 percentage
       const level = Math.min(100, Math.round((avg / 128) * 100));
       setVolumeLevel(level);
 
@@ -128,7 +142,13 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
 
     const finalBlob = new Blob(chunks, { type: mimeType });
     if (finalBlob.size === 0) {
-      setMicError('No audio was captured. Please check your microphone and try recording again.');
+      setMicError({
+        kind: 'no_audio_detected',
+        title: 'No Audio Detected',
+        whatHappened: 'Your microphone did not capture any audio data during this recording.',
+        nextStep:
+          'Check that your microphone is unmuted in your system settings and try recording again, or try the Demo Session without a microphone.',
+      });
       return;
     }
 
@@ -153,14 +173,13 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
-          noiseSuppression: false, // keep natural vocal sound
+          noiseSuppression: false,
           autoGainControl: true,
         },
       });
 
       streamRef.current = stream;
 
-      // Determine supported mimeType safely
       const preferredTypes = [
         'audio/webm;codecs=opus',
         'audio/webm',
@@ -188,35 +207,55 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         isStoppingRef.current = false;
         setVolumeLevel(0);
         setIsRecording(false);
-        setMicError('Recording was interrupted by a microphone error. Please try again.');
+        setMicError({
+          kind: 'no_audio_detected',
+          title: 'Recording Interrupted',
+          whatHappened: 'Your browser stopped receiving audio from the microphone.',
+          nextStep:
+            'Make sure no other app is using your microphone, then tap Start again or upload an audio file.',
+        });
       };
 
       mediaRecorder.onstop = () => {
         finalizeRecording(actualMimeType);
       };
 
-      mediaRecorder.start(250); // collect chunks every 250ms
+      mediaRecorder.start(250);
       setIsRecording(true);
       setElapsedSeconds(0);
 
-      // Start live volume meter
       startLiveVolumeMeter(stream);
 
-      // Start live timer
       timerIntervalRef.current = window.setInterval(() => {
         setElapsedSeconds((prev) => prev + 1);
       }, 1000);
     } catch (err: any) {
       console.error('Microphone access failed:', err);
-      let errorMsg = 'Could not access your microphone.';
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        errorMsg = 'Microphone permission was denied. Please allow microphone access in your browser settings to record.';
-      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        errorMsg = 'No microphone was found on your system. Please connect an audio input device.';
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setMicError({
+          kind: 'mic_permission_denied',
+          title: 'Microphone Permission Denied',
+          whatHappened: 'Your browser blocked access to the microphone.',
+          nextStep:
+            'Click the camera/lock icon in your browser address bar, allow Microphone access, and tap Start again — or upload an audio file or try the Demo Session.',
+        });
+      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+        setMicError({
+          kind: 'no_audio_detected',
+          title: 'No Microphone Found',
+          whatHappened: 'No active microphone input device was detected on your device.',
+          nextStep:
+            'Plug in or enable a microphone, upload a pre-recorded audio file, or use Try a Demo Session.',
+        });
       } else {
-        errorMsg = err.message || errorMsg;
+        setMicError({
+          kind: 'general',
+          title: 'Could Not Start Microphone',
+          whatHappened: err?.message || 'Microphone initialization failed.',
+          nextStep:
+            'Refresh the page, check browser microphone permissions, or upload an audio file instead.',
+        });
       }
-      setMicError(errorMsg);
       setIsRecording(false);
       cleanupTimersAndAudio();
     }
@@ -237,7 +276,6 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         // ignore if requestData is unsupported
       }
 
-      // Safety fallback in case browser fails to emit onstop
       stopFallbackTimerRef.current = window.setTimeout(() => {
         if (isStoppingRef.current) {
           finalizeRecording(mimeType);
@@ -254,7 +292,6 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
     }
   };
 
-  // If in analyzing state
   if (isAnalysing) {
     return (
       <div className="max-w-md mx-auto py-20 px-4 text-center space-y-6 animate-in fade-in duration-300">
@@ -279,8 +316,8 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
             <span>Verbatim speech processing:</span>
           </div>
-          <p>• Extracting pauses and silence intervals &gt; 1s</p>
-          <p>• Retaining all fillers ("um", "uh", "basically") without smoothing</p>
+          <p>• Extracting pauses and silence intervals &gt; 0.5s</p>
+          <p>• Retaining all fillers (&quot;um&quot;, &quot;uh&quot;, &quot;basically&quot;) without smoothing</p>
           <p>• Selecting weakest metrics in code and tailoring coaching tips</p>
         </div>
       </div>
@@ -288,11 +325,12 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   }
 
   const isOverTarget = elapsedSeconds > talkConfig.durationRange[1];
+  const activeNotice = micError || analysisError;
 
   return (
     <div className="max-w-xl mx-auto px-4 py-8 space-y-8 animate-in fade-in duration-200">
-      {/* Top bar with back button & format indicator */}
-      <div className="flex items-center justify-between">
+      {/* Top bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={onCancel}
@@ -303,14 +341,20 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
           <span>Change format</span>
         </button>
 
-        <span className="text-xs font-bold px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
-          {talkConfig.name} (Target: {formatTime(talkConfig.targetDurationSeconds)})
-        </span>
+        <div className="flex items-center gap-2">
+          {participantId.trim() && (
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+              {participantId.trim()}
+            </span>
+          )}
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
+            {talkConfig.name} (Target: {formatTime(talkConfig.targetDurationSeconds)})
+          </span>
+        </div>
       </div>
 
       {/* Main Recording Workspace */}
       <div className="bg-white dark:bg-stone-900 rounded-3xl p-8 sm:p-10 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-8">
-        {/* Live Timer (clean & prominent) */}
         <div>
           <span className="text-xs font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 block mb-1">
             {isRecording ? 'Recording in progress' : 'Ready to record'}
@@ -335,16 +379,13 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         {/* Big Round Mic Button */}
         <div className="flex flex-col items-center justify-center">
           <div className="relative">
-            {/* Subtle pulse rings when active */}
             {isRecording && (
               <>
                 <div
                   className="pointer-events-none absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-25"
                   style={{ transform: `scale(${1 + volumeLevel * 0.005})` }}
                 />
-                <div
-                  className="pointer-events-none absolute -inset-3 rounded-full border-2 border-rose-500/40 animate-pulse"
-                />
+                <div className="pointer-events-none absolute -inset-3 rounded-full border-2 border-rose-500/40 animate-pulse" />
               </>
             )}
 
@@ -376,7 +417,7 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
           </p>
         </div>
 
-        {/* Live Volume Bar (Web Audio API) */}
+        {/* Live Volume Bar */}
         <div className="max-w-xs mx-auto space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-semibold text-stone-400 dark:text-stone-500">
             <span className="flex items-center gap-1">
@@ -401,15 +442,48 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         </div>
       </div>
 
-      {/* Error messages if mic denied or transcription fails */}
-      {(micError || analysisError) && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-300 text-sm flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
-          <div className="space-y-1 text-left">
-            <h5 className="font-bold text-xs uppercase tracking-wider">
-              {micError ? 'Microphone Access Required' : 'Analysis Notice'}
-            </h5>
-            <p className="text-xs">{micError || analysisError}</p>
+      {/* Clear Error Notice (what happened + what to do next) */}
+      {activeNotice && (
+        <div className="p-5 rounded-3xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-900 dark:text-rose-200 space-y-3">
+          <div className="flex items-start gap-3">
+            {activeNotice.kind === 'slow_network' ? (
+              <WifiOff className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            ) : activeNotice.kind === 'mic_permission_denied' ? (
+              <MicOff className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            ) : (
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            )}
+            <div className="space-y-1 text-left">
+              <h5 className="font-extrabold text-sm">{activeNotice.title}</h5>
+              <p className="text-xs leading-relaxed">
+                <strong>What happened:</strong> {activeNotice.whatHappened}
+              </p>
+              <p className="text-xs leading-relaxed">
+                <strong>What you can do next:</strong> {activeNotice.nextStep}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pl-8">
+            <button
+              type="button"
+              onClick={() => {
+                setMicError(null);
+                onClearError();
+              }}
+              className="px-3.5 py-1.5 rounded-full bg-white dark:bg-stone-900 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300 cursor-pointer"
+            >
+              Dismiss
+            </button>
+            {onTryDemo && (
+              <button
+                type="button"
+                onClick={onTryDemo}
+                className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Try Demo Session Instead
+              </button>
+            )}
           </div>
         </div>
       )}

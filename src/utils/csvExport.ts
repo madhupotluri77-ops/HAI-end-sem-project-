@@ -84,7 +84,7 @@ export function buildCsvString(rows: AttemptCsvRow[]): string {
   return [headerLine, ...dataLines].join('\r\n');
 }
 
-export function downloadRowsAsCsv(rows: AttemptCsvRow[]): void {
+export function downloadRowsAsCsv(rows: AttemptCsvRow[], customFilename?: string): void {
   if (!rows || rows.length === 0) return;
 
   const csvContent = buildCsvString(rows);
@@ -92,9 +92,13 @@ export function downloadRowsAsCsv(rows: AttemptCsvRow[]): void {
   const url = URL.createObjectURL(blob);
 
   const dateStamp = new Date().toISOString().slice(0, 10);
+  const safeName = customFilename
+    ? `${customFilename.replace(/[^a-zA-Z0-9_-]+/g, '_')}-${dateStamp}.csv`
+    : `speaksharp-data-${dateStamp}.csv`;
+
   const link = document.createElement('a');
   link.href = url;
-  link.setAttribute('download', `speaksharp-data-${dateStamp}.csv`);
+  link.setAttribute('download', safeName);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);

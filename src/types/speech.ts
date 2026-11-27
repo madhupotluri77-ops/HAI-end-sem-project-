@@ -1,5 +1,61 @@
 export type TalkTypeId = 'pitch' | 'viva' | 'presentation';
 
+export type StudyGroup = 'Coach' | 'Practice alone';
+
+export type ErrorNoticeKind =
+  | 'mic_permission_denied'
+  | 'no_audio_detected'
+  | 'transcription_failed'
+  | 'slow_network'
+  | 'general';
+
+export interface ErrorNotice {
+  kind: ErrorNoticeKind;
+  title: string;
+  whatHappened: string;
+  nextStep: string;
+}
+
+export interface QuestionnaireAnswers {
+  feedbackClear: number | null;
+  feedbackUseful: number | null;
+  feelMoreConfident: number | null;
+  submittedAt?: number;
+}
+
+export interface AttemptCsvRow {
+  participantId: string;
+  group: StudyGroup;
+  attemptNumber: number;
+  talkType: string;
+  timestamp: string;
+  duration: number;
+  wordsPerMinute: number;
+  fillerCount: number;
+  fillerPerMinute: number;
+  repeatedWords: number;
+  longPauseCount: number;
+  longestPause: number;
+  vocalVariation: number;
+  overallScore: number;
+  feedbackClear: number | '';
+  feedbackUseful: number | '';
+  feelMoreConfident: number | '';
+}
+
+export interface StudentRecordGroup {
+  participantId: string;
+  group: StudyGroup;
+  attemptCount: number;
+  latestScore: number;
+  bestScore: number;
+  averageScore: number;
+  firstScore: number;
+  scoreDelta: number;
+  latestTimestamp: number;
+  attempts: SpeechAttempt[];
+}
+
 export interface TalkTypeConfig {
   id: TalkTypeId;
   name: string;
@@ -94,6 +150,8 @@ export interface PersonalizedFeedback {
 
 export interface SpeechAttempt {
   id: string;
+  participantId?: string;
+  group?: StudyGroup;
   attemptNumber: number;
   timestamp: number;
   talkTypeId: TalkTypeId;
@@ -141,5 +199,6 @@ export interface SpeechAttempt {
   highlightSpans: HighlightedSpan[];
   clarityAnalysis?: ClarityAnalysis;
   personalizedFeedback?: PersonalizedFeedback;
+  questionnaire?: QuestionnaireAnswers;
   isDemo?: boolean;
 }

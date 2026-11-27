@@ -2,6 +2,8 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
+import crypto from 'crypto';
+import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 
@@ -16,6 +18,163 @@ const PORT = Number(process.env.PORT) || 3000;
 // Generous body limit for audio uploads/recordings
 app.use(express.json({ limit: '60mb' }));
 app.use(express.urlencoded({ extended: true, limit: '60mb' }));
+
+// Session signing key (never hardcoded; fallback to ephemeral runtime secret)
+const SESSION_SECRET =
+  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+const DATA_DIR = path.resolve(__dirname, 'data');
+const STORE_PATH = path.resolve(DATA_DIR, 'speaksharp-store.json');
+
+interface StoredAttemptRecord {
+  id: string;
+  studentSessionId: string;
+  participantId: string;
+  group: 'Coach' | 'Practice alone';
+  attemptNumber: number;
+  timestamp: number;
+  talkTypeId: 'pitch' | 'viva' | 'presentation';
+  targetDurationSeconds?: number;
+  audioDuration: number;
+  transcript: string;
+  wordCount: number;
+  metrics: Record<string, any>;
+  overallScore: number;
+  weakestMetricIds: [string, string];
+  topCoachingTips: any[];
+  pauses: any[];
+  longestPauseSeconds: number;
+  totalLongPauses: number;
+  averagePauseSeconds?: number;
+  naturalPausesCount?: number;
+  warningPausesCount?: number;
+  longPausesOver3sCount?: number;
+  fillersCount: number;
+  fillersPerMinute: number;
+  fillerList: any[];
+  repetitionsCount: number;
+  repetitionList: string[];
+  falseStartsCount?: number;
+  falseStartList?: string[];
+  repeatedPhrasesCount?: number;
+  repeatedPhraseList?: any[];
+  intentionalRepetitionsCount?: number;
+  repetitionPercentage?: number;
+  repeatedWordStats: any[];
+  vocalDynamicScore: number;
+  pitchVariationHz: number;
+  pitchVariationScore?: number;
+  loudnessVariationScore?: number;
+  vocalEmphasisScore?: number;
+  waveformPeaks: number[];
+  highlightSpans: any[];
+  clarityAnalysis?: any;
+  personalizedFeedback?: any;
+  questionnaire?: {
+    feedbackClear: number | null;
+    feedbackUseful: number | null;
+    feelMoreConfident: number | null;
+    submittedAt?: number;
+  };
+  isDemo?: boolean;
+}
+
+interface SpeakSharpStore {
+  attempts: StoredAttemptRecord[];
+}
+
+let writeQueue: Promise<void> = Promise.resolve();
+
+async function readStore(): Promise<SpeakSharpStore> {
+  try {
+    const raw = await fs.readFile(STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      attempts: Array.isArray(parsed?.attempts) ? parsed.attempts : [],
+    };
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') {
+      return { attempts: [] };
+    }
+    console.warn('Could not read store, initializing fresh store:', err?.message);
+    return { attempts: [] };
+  }
+}
+
+async function writeStore(store: SpeakSharpStore): Promise<void> {
+  const op = writeQueue.then(async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tmpPath = `${STORE_PATH}.${crypto.randomUUID()}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+    await fs.rename(tmpPath, STORE_PATH);
+  });
+  writeQueue = op.catch(() => {});
+  return op;
+}
+
+interface TokenPayload {
+  role: 'creator' | 'student';
+  sid?: string;
+  pid?: string;
+  exp: number;
+}
+
+function signToken(payload: TokenPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyToken(token: string): TokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
+    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    if (parsed.role !== 'creator' && parsed.role !== 'student') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function getBearerPayload(req: Request): TokenPayload | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  return verifyToken(token);
+}
+
+function stripInternalAttemptFields(record: StoredAttemptRecord) {
+  const { studentSessionId: _sid, ...publicAttempt } = record;
+  return publicAttempt;
+}
+
+function sanitizeParticipantId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Unassigned';
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 64);
+  return cleaned || 'Unassigned';
+}
 
 // Shared server-side Gemini client
 const getAiClient = () => {
@@ -322,6 +481,266 @@ Generate the 2 targeted coaching tips and the personalized feedback summary.`;
     return res.status(500).json({
       error: error?.message || 'Failed to generate coaching tips.',
     });
+  }
+});
+
+// ============================================================================
+// Creator Student-Wise Dashboard Endpoints
+// ============================================================================
+
+app.get('/api/creator/records', async (_req: Request, res: Response) => {
+  try {
+    const store = await readStore();
+    const grouped = new Map<string, StoredAttemptRecord[]>();
+
+    for (const attempt of store.attempts) {
+      const pid = sanitizeParticipantId(attempt.participantId);
+      const list = grouped.get(pid) || [];
+      list.push(attempt);
+      grouped.set(pid, list);
+    }
+
+    const students = Array.from(grouped.entries()).map(([participantId, list]) => {
+      const sorted = [...list].sort((a, b) => a.timestamp - b.timestamp);
+      const first = sorted[0];
+      const latest = sorted[sorted.length - 1];
+      const scores = sorted.map((a) => Number(a.overallScore) || 0);
+      const bestScore = Math.max(...scores);
+      const averageScore = Math.round(scores.reduce((sum, s) => sum + s, 0) / scores.length);
+
+      return {
+        participantId,
+        group: latest.group || 'Coach',
+        attemptCount: sorted.length,
+        latestScore: latest.overallScore,
+        bestScore,
+        averageScore,
+        firstScore: first.overallScore,
+        scoreDelta: latest.overallScore - first.overallScore,
+        latestTimestamp: latest.timestamp,
+        attempts: sorted.map(stripInternalAttemptFields),
+      };
+    });
+
+    students.sort((a, b) => b.latestTimestamp - a.latestTimestamp);
+    return res.json({ students });
+  } catch (error: any) {
+    console.error('Creator records fetch error:', error);
+    return res.status(500).json({ error: 'Failed to load student records.' });
+  }
+});
+
+app.delete('/api/creator/students/:participantId', async (req: Request, res: Response) => {
+  try {
+    const targetPid = sanitizeParticipantId(decodeURIComponent(String(req.params.participantId || '')));
+    const store = await readStore();
+    const beforeCount = store.attempts.length;
+    store.attempts = store.attempts.filter(
+      (a) => sanitizeParticipantId(a.participantId) !== targetPid
+    );
+    await writeStore(store);
+    return res.json({ removedCount: beforeCount - store.attempts.length });
+  } catch (error: any) {
+    console.error('Creator delete student error:', error);
+    return res.status(500).json({ error: 'Failed to remove student records.' });
+  }
+});
+
+// ============================================================================
+// Student Session & Strictly Scoped Attempt Endpoints
+// ============================================================================
+
+app.post('/api/student/session', (req: Request, res: Response) => {
+  const pid = sanitizeParticipantId(req.body?.participantId);
+  const sid = crypto.randomUUID();
+  const token = signToken({
+    role: 'student',
+    sid,
+    pid,
+    exp: Date.now() + 24 * 60 * 60 * 1000,
+  });
+  return res.json({ token, participantId: pid });
+});
+
+app.get('/api/student/attempts', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
+  try {
+    const store = await readStore();
+    const ownAttempts = store.attempts
+      .filter((a) => a.studentSessionId === payload.sid)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map(stripInternalAttemptFields);
+
+    return res.json({ attempts: ownAttempts });
+  } catch (error: any) {
+    console.error('Student attempts fetch error:', error);
+    return res.status(500).json({ error: 'Failed to load your attempts.' });
+  }
+});
+
+app.post('/api/attempts', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ error: 'Invalid attempt payload.' });
+    }
+
+    const participantId = sanitizeParticipantId(body.participantId || payload.pid);
+    const group: 'Coach' | 'Practice alone' =
+      body.group === 'Practice alone' ? 'Practice alone' : 'Coach';
+    const talkTypeId: 'pitch' | 'viva' | 'presentation' =
+      body.talkTypeId === 'viva' || body.talkTypeId === 'presentation'
+        ? body.talkTypeId
+        : 'pitch';
+
+    const store = await readStore();
+
+    // Compute per-student attempt number cleanly if non-demo
+    const existingForStudent = store.attempts.filter(
+      (a) => sanitizeParticipantId(a.participantId) === participantId && !a.isDemo
+    ).length;
+
+    const recordId =
+      typeof body.id === 'string' && body.id.trim().length > 0
+        ? body.id.trim().slice(0, 80)
+        : `attempt-${crypto.randomUUID()}`;
+
+    const sanitizedRecord: StoredAttemptRecord = {
+      id: recordId,
+      studentSessionId: payload.sid,
+      participantId,
+      group,
+      attemptNumber:
+        typeof body.attemptNumber === 'number' && body.isDemo
+          ? body.attemptNumber
+          : existingForStudent + 1,
+      timestamp: typeof body.timestamp === 'number' ? body.timestamp : Date.now(),
+      talkTypeId,
+      targetDurationSeconds:
+        typeof body.targetDurationSeconds === 'number' ? body.targetDurationSeconds : undefined,
+      audioDuration: Number(body.audioDuration) || 0,
+      transcript: typeof body.transcript === 'string' ? body.transcript.slice(0, 30000) : '',
+      wordCount: Number(body.wordCount) || 0,
+      metrics: body.metrics && typeof body.metrics === 'object' ? body.metrics : {},
+      overallScore: Math.max(0, Math.min(100, Math.round(Number(body.overallScore) || 0))),
+      weakestMetricIds: Array.isArray(body.weakestMetricIds)
+        ? [String(body.weakestMetricIds[0] || ''), String(body.weakestMetricIds[1] || '')]
+        : ['fillers', 'pauses'],
+      topCoachingTips: Array.isArray(body.topCoachingTips) ? body.topCoachingTips.slice(0, 4) : [],
+      pauses: Array.isArray(body.pauses) ? body.pauses.slice(0, 200) : [],
+      longestPauseSeconds: Number(body.longestPauseSeconds) || 0,
+      totalLongPauses: Number(body.totalLongPauses) || 0,
+      averagePauseSeconds:
+        typeof body.averagePauseSeconds === 'number' ? body.averagePauseSeconds : undefined,
+      naturalPausesCount:
+        typeof body.naturalPausesCount === 'number' ? body.naturalPausesCount : undefined,
+      warningPausesCount:
+        typeof body.warningPausesCount === 'number' ? body.warningPausesCount : undefined,
+      longPausesOver3sCount:
+        typeof body.longPausesOver3sCount === 'number' ? body.longPausesOver3sCount : undefined,
+      fillersCount: Number(body.fillersCount) || 0,
+      fillersPerMinute: Number(body.fillersPerMinute) || 0,
+      fillerList: Array.isArray(body.fillerList) ? body.fillerList.slice(0, 100) : [],
+      repetitionsCount: Number(body.repetitionsCount) || 0,
+      repetitionList: Array.isArray(body.repetitionList) ? body.repetitionList.slice(0, 100) : [],
+      falseStartsCount:
+        typeof body.falseStartsCount === 'number' ? body.falseStartsCount : undefined,
+      falseStartList: Array.isArray(body.falseStartList) ? body.falseStartList.slice(0, 100) : undefined,
+      repeatedPhrasesCount:
+        typeof body.repeatedPhrasesCount === 'number' ? body.repeatedPhrasesCount : undefined,
+      repeatedPhraseList: Array.isArray(body.repeatedPhraseList)
+        ? body.repeatedPhraseList.slice(0, 100)
+        : undefined,
+      intentionalRepetitionsCount:
+        typeof body.intentionalRepetitionsCount === 'number'
+          ? body.intentionalRepetitionsCount
+          : undefined,
+      repetitionPercentage:
+        typeof body.repetitionPercentage === 'number' ? body.repetitionPercentage : undefined,
+      repeatedWordStats: Array.isArray(body.repeatedWordStats)
+        ? body.repeatedWordStats.slice(0, 100)
+        : [],
+      vocalDynamicScore: Number(body.vocalDynamicScore) || 0,
+      pitchVariationHz: Number(body.pitchVariationHz) || 0,
+      pitchVariationScore:
+        typeof body.pitchVariationScore === 'number' ? body.pitchVariationScore : undefined,
+      loudnessVariationScore:
+        typeof body.loudnessVariationScore === 'number' ? body.loudnessVariationScore : undefined,
+      vocalEmphasisScore:
+        typeof body.vocalEmphasisScore === 'number' ? body.vocalEmphasisScore : undefined,
+      waveformPeaks: Array.isArray(body.waveformPeaks)
+        ? body.waveformPeaks.slice(0, 200).map((n: unknown) => Number(n) || 0)
+        : [],
+      highlightSpans: Array.isArray(body.highlightSpans) ? body.highlightSpans.slice(0, 500) : [],
+      clarityAnalysis: body.clarityAnalysis,
+      personalizedFeedback: body.personalizedFeedback,
+      questionnaire: body.questionnaire,
+      isDemo: Boolean(body.isDemo),
+    };
+
+    const existingIdx = store.attempts.findIndex(
+      (a) => a.id === recordId && a.studentSessionId === payload.sid
+    );
+    if (existingIdx >= 0) {
+      store.attempts[existingIdx] = sanitizedRecord;
+    } else {
+      store.attempts.push(sanitizedRecord);
+    }
+
+    await writeStore(store);
+    return res.status(201).json({ attempt: stripInternalAttemptFields(sanitizedRecord) });
+  } catch (error: any) {
+    console.error('Save attempt error:', error);
+    return res.status(500).json({ error: 'Failed to save attempt.' });
+  }
+});
+
+app.patch('/api/attempts/:id/questionnaire', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
+  try {
+    const attemptId = String(req.params.id || '').trim();
+    const store = await readStore();
+    const idx = store.attempts.findIndex((a) => a.id === attemptId);
+
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Attempt not found.' });
+    }
+    if (store.attempts[idx].studentSessionId !== payload.sid) {
+      return res.status(403).json({ error: 'You can only update your own attempt.' });
+    }
+
+    const validateRating = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === '') return null;
+      const num = Number(val);
+      if (Number.isInteger(num) && num >= 1 && num <= 5) return num;
+      return null;
+    };
+
+    store.attempts[idx].questionnaire = {
+      feedbackClear: validateRating(req.body?.feedbackClear),
+      feedbackUseful: validateRating(req.body?.feedbackUseful),
+      feelMoreConfident: validateRating(req.body?.feelMoreConfident),
+      submittedAt: Date.now(),
+    };
+
+    await writeStore(store);
+    return res.json({ attempt: stripInternalAttemptFields(store.attempts[idx]) });
+  } catch (error: any) {
+    console.error('Questionnaire update error:', error);
+    return res.status(500).json({ error: 'Failed to save questionnaire answers.' });
   }
 });
 
