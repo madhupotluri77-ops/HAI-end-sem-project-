@@ -21,13 +21,17 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
 
   const handleFile = (file: File) => {
     setError(null);
+    if (file.size === 0) {
+      setError('No audio detected in this file (0 bytes). Please choose a valid recording or try a demo session.');
+      return;
+    }
     if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|wav|m4a|webm|ogg|aac|flac)$/i)) {
-      setError('Please select a valid audio file (MP3, WAV, M4A, WEBM, or OGG).');
+      setError('Unsupported file format. Please choose an audio file (MP3, WAV, M4A, WEBM, or OGG).');
       return;
     }
     // Limit to 45MB
     if (file.size > 45 * 1024 * 1024) {
-      setError('File size exceeds 45MB. Please upload a shorter audio clip.');
+      setError('File size exceeds 45MB. Please upload a shorter or compressed audio clip.');
       return;
     }
     setSelectedFile(file);
