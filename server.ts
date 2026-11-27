@@ -1,4 +1,5 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -61,13 +62,14 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       },
     };
 
-    const promptText = `Transcribe exactly as spoken. Do not clean up grammar. Include every filler word and repetition.
-
-Additional verbatim rules:
-- Keep every filler word and hesitation sound exactly as spoken, including: um, uh, er, ah, like, you know, basically, actually, literally, kind of, sort of, I mean, so yeah, right.
-- Keep every repeated word or false start exactly as spoken (for example: "the the project", "and and", "we need we need", "I think I think").
-- Do not summarize, paraphrase, polish, or omit any word, stumble, or filler.
-- Return ONLY the raw verbatim transcript text with no markdown formatting or commentary.`;
+    const promptText = `Transcribe this speech recording VERBATIM in English.
+CRITICAL SPEECH COACHING INSTRUCTIONS:
+- You are producing a verbatim transcript for a public speaking coach.
+- You MUST preserve all hesitation sounds, fillers, and stammers exactly as uttered, including:
+  "um", "uh", "er", "ah", "like", "you know", "basically", "actually", "literally", "kind of", "sort of", "i mean", "so yeah", "right".
+- You MUST preserve all immediate repeated words or phrases (e.g. "and and", "we need we need", "I think I think").
+- Do NOT clean up, fix grammar, censor, or omit any spoken word or filler sound.
+- Return ONLY the exact verbatim transcript as plain text.`;
 
     // Attempt with gemini-3.5-transcribe first (or gemini-3.8-flash fallback)
     let transcript = '';

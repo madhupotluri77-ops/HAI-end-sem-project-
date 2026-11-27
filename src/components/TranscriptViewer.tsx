@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
 import { HighlightedSpan, RepeatedWordStat } from '../types/speech';
-import { FILLER_WORDS } from '../config/talkTypes';
-import { FileText, Filter, X, Sparkles, CheckCircle2, Info } from 'lucide-react';
+import { FileText, Filter, X, Sparkles } from 'lucide-react';
 
 interface TranscriptViewerProps {
   transcript: string;
   highlightSpans: HighlightedSpan[];
   fillersCount: number;
   repetitionsCount: number;
-  fillerList?: { word: string; count: number }[];
   activeSelectedWord?: string | null;
   onClearSelectedWord?: () => void;
   repeatedWordStats?: RepeatedWordStat[];
@@ -19,14 +17,12 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
   highlightSpans,
   fillersCount,
   repetitionsCount,
-  fillerList = [],
   activeSelectedWord,
   onClearSelectedWord,
   repeatedWordStats = [],
 }) => {
   const [filter, setFilter] = useState<'all' | 'fillers' | 'repeats'>('all');
   const [selectedSpan, setSelectedSpan] = useState<HighlightedSpan | null>(null);
-  const [showFillerListRef, setShowFillerListRef] = useState(false);
 
   if (!transcript) {
     return (
@@ -35,21 +31,6 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
       </div>
     );
   }
-
-  // Derive filler breakdown from highlightSpans if fillerList prop wasn't passed
-  const computedFillerBreakdown = React.useMemo(() => {
-    if (fillerList.length > 0) return fillerList;
-    const map: Record<string, number> = {};
-    highlightSpans
-      .filter((s) => s.type === 'filler')
-      .forEach((s) => {
-        const key = s.text.toLowerCase();
-        map[key] = (map[key] || 0) + 1;
-      });
-    return Object.entries(map)
-      .map(([word, count]) => ({ word, count }))
-      .sort((a, b) => b.count - a.count);
-  }, [fillerList, highlightSpans]);
 
   // If a specific repeated word is being inspected, locate all its occurrences
   const wordOccurrences = React.useMemo(() => {
@@ -109,7 +90,7 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
       return elements;
     }
 
-    // Mode B: Standard raw transcript with fillers & immediate repetitions highlighted
+    // Mode B: Standard general highlights (fillers & immediate repetitions)
     const activeSpans = highlightSpans.filter((span) => {
       if (filter === 'fillers') return span.type === 'filler';
       if (filter === 'repeats') return span.type === 'repetition';
@@ -118,7 +99,6 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
 
     const elements: React.ReactNode[] = [];
     let lastIndex = 0;
-    let runningFillerNumber = 0;
 
     activeSpans.forEach((span, idx) => {
       if (span.startIdx > lastIndex) {
@@ -130,32 +110,19 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
       }
 
       const isFiller = span.type === 'filler';
-      if (isFiller) {
-        runningFillerNumber += 1;
-      }
-
       const highlightClasses = isFiller
-        ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 dark:bg-amber-950/80 dark:hover:bg-amber-900/80 dark:text-amber-200 border-b-2 border-amber-500 font-semibold'
-        : 'bg-purple-100 hover:bg-purple-200 text-purple-950 dark:bg-purple-950/80 dark:hover:bg-purple-900/80 dark:text-purple-200 border-b-2 border-purple-500 font-semibold';
+        ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-950/70 dark:hover:bg-amber-900/80 dark:text-amber-200 border-b-2 border-amber-500 font-medium'
+        : 'bg-purple-100 hover:bg-purple-200 text-purple-900 dark:bg-purple-950/70 dark:hover:bg-purple-900/80 dark:text-purple-200 border-b-2 border-purple-500 font-medium';
 
       elements.push(
         <button
           type="button"
           key={`span-${idx}-${span.startIdx}`}
           onClick={() => setSelectedSpan(span)}
-          className={`inline-flex items-baseline gap-1 px-1.5 py-0.5 mx-0.5 rounded-md cursor-pointer transition-colors ${highlightClasses}`}
-          title={
-            isFiller
-              ? `Filler #${runningFillerNumber}: "${span.text}"`
-              : `Repeated word/phrase: "${span.text}"`
-          }
+          className={`inline-block px-1 py-0.5 rounded cursor-pointer transition-colors ${highlightClasses}`}
+          title={`${isFiller ? 'Filler word' : 'Repeated phrase'}: "${span.text}"`}
         >
-          <span>{transcript.slice(span.startIdx, span.endIdx)}</span>
-          {isFiller && (
-            <span className="text-[10px] font-mono font-bold opacity-70 select-none">
-              #{runningFillerNumber}
-            </span>
-          )}
+          {transcript.slice(span.startIdx, span.endIdx)}
         </button>
       );
 
@@ -175,21 +142,16 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
     <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
       {/* Header & filters */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-stone-800">
-        <div>
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-stone-500" />
-            <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-              Raw Verbatim Transcript
-            </h4>
-          </div>
-          <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
-            Exact words as spoken without grammar cleanup. Every filler is numbered so you can verify the count by eye.
-          </p>
+        <div className="flex items-center gap-2">
+          <FileText className="w-4 h-4 text-stone-500" />
+          <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+            Verbatim Transcript
+          </h4>
         </div>
 
         {/* Filter buttons */}
         {!activeSelectedWord ? (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <div className="flex items-center gap-1.5 text-xs">
             <Filter className="w-3 h-3 text-stone-400 mr-1" />
             <button
               type="button"
@@ -241,61 +203,12 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
                 className="flex items-center gap-1 text-xs text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 px-2 py-1 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                <span>Back to Filler Highlights</span>
+                <span>Reset</span>
               </button>
             )}
           </div>
         )}
       </div>
-
-      {/* Filler Count Verification Strip */}
-      {!activeSelectedWord && (
-        <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-950/60 border border-stone-200/70 dark:border-stone-800 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-bold text-stone-800 dark:text-stone-200">
-              <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" />
-              <span>
-                Filler Count Breakdown: {fillersCount} total{' '}
-                {fillersCount === 1 ? 'match' : 'matches'}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowFillerListRef(!showFillerListRef)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 cursor-pointer"
-            >
-              <Info className="w-3.5 h-3.5" />
-              <span>{showFillerListRef ? 'Hide filler list' : 'View config filler list'}</span>
-            </button>
-          </div>
-
-          {computedFillerBreakdown.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {computedFillerBreakdown.map((item) => (
-                <span
-                  key={item.word}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100/80 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-800"
-                >
-                  <span>"{item.word}"</span>
-                  <span className="font-mono text-[11px] opacity-80">×{item.count}</span>
-                </span>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-              No filler words from the tracked list were spoken in this run.
-            </p>
-          )}
-
-          {showFillerListRef && (
-            <div className="pt-2 border-t border-stone-200/70 dark:border-stone-800 text-[11px] text-stone-500 dark:text-stone-400">
-              <strong className="text-stone-700 dark:text-stone-300">Tracked config filler list:</strong>{' '}
-              {FILLER_WORDS.map((w) => `"${w}"`).join(', ')}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Transcript text container */}
       <div className="text-sm sm:text-base leading-relaxed text-stone-800 dark:text-stone-200 font-normal select-text whitespace-pre-wrap">
@@ -304,14 +217,14 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
 
       {/* Footer Legend */}
       <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500 dark:text-stone-400">
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
             <span>Filler words ({fillersCount})</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-            <span>Immediate repeats ({repetitionsCount})</span>
+            <span>Repeated phrases ({repetitionsCount})</span>
           </div>
           {repeatedWordStats.length > 0 && (
             <div className="flex items-center gap-1.5">
@@ -324,7 +237,7 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
         {selectedSpan && (
           <div className="text-stone-700 dark:text-stone-300 font-medium">
             Selected: <strong className="font-bold">"{selectedSpan.text}"</strong> (
-            {selectedSpan.type === 'filler' ? 'Filler word' : 'Repeated word/phrase'})
+            {selectedSpan.type === 'filler' ? 'Filler word' : 'Repeated phrase'})
           </div>
         )}
       </div>

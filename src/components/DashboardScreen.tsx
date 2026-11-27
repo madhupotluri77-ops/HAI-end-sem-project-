@@ -313,7 +313,6 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           highlightSpans={attempt.highlightSpans}
           fillersCount={attempt.fillersCount}
           repetitionsCount={attempt.repetitionsCount}
-          fillerList={attempt.fillerList}
           activeSelectedWord={activeSelectedWord}
           onClearSelectedWord={() => setActiveSelectedWord(null)}
           repeatedWordStats={attempt.repeatedWordStats || []}

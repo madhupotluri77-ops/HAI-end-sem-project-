@@ -35,16 +35,38 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   const animFrameRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
+  const isStoppingRef = useRef(false);
+  const stopFallbackTimerRef = useRef<number | null>(null);
+
   // Clean up Web Audio and media stream on unmount
   useEffect(() => {
     return () => {
-      stopMediaStream();
-      if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      cleanupTimersAndAudio();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
     };
   }, []);
 
-  const stopMediaStream = () => {
+  const cleanupTimersAndAudio = () => {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    if (stopFallbackTimerRef.current) {
+      clearTimeout(stopFallbackTimerRef.current);
+      stopFallbackTimerRef.current = null;
+    }
+    analyserRef.current = null;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -59,6 +81,9 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     const audioCtx = new AudioContextClass();
     audioCtxRef.current = audioCtx;
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
 
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = 256;
@@ -89,14 +114,40 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
     updateVolume();
   };
 
+  const finalizeRecording = (mimeType: string) => {
+    if (stopFallbackTimerRef.current) {
+      clearTimeout(stopFallbackTimerRef.current);
+      stopFallbackTimerRef.current = null;
+    }
+    const chunks = audioChunksRef.current;
+    cleanupTimersAndAudio();
+    mediaRecorderRef.current = null;
+    isStoppingRef.current = false;
+    setVolumeLevel(0);
+    setIsRecording(false);
+
+    const finalBlob = new Blob(chunks, { type: mimeType });
+    if (finalBlob.size === 0) {
+      setMicError('No audio was captured. Please check your microphone and try recording again.');
+      return;
+    }
+
+    onRecordingComplete(finalBlob);
+  };
+
   const handleStartRecording = async () => {
+    if (isRecording) return;
     setMicError(null);
     onClearError();
     audioChunksRef.current = [];
+    isStoppingRef.current = false;
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Audio recording is not supported in this browser.');
+      }
+      if (typeof MediaRecorder === 'undefined') {
+        throw new Error('MediaRecorder is not supported in this browser.');
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -109,17 +160,20 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
 
       streamRef.current = stream;
 
-      // Determine supported mimeType
-      let mimeType = 'audio/webm';
-      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-        mimeType = 'audio/webm;codecs=opus';
-      } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-        mimeType = 'audio/mp4';
-      } else if (MediaRecorder.isTypeSupported('audio/ogg')) {
-        mimeType = 'audio/ogg';
-      }
+      // Determine supported mimeType safely
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/ogg',
+      ];
+      const supportedType = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type));
 
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+      const mediaRecorder = supportedType
+        ? new MediaRecorder(stream, { mimeType: supportedType })
+        : new MediaRecorder(stream);
+      const actualMimeType = mediaRecorder.mimeType || supportedType || 'audio/webm';
       mediaRecorderRef.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = (event) => {
@@ -128,16 +182,17 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         }
       };
 
-      mediaRecorder.onstop = () => {
-        const finalBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        stopMediaStream();
-        if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-        if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
+      mediaRecorder.onerror = () => {
+        cleanupTimersAndAudio();
+        mediaRecorderRef.current = null;
+        isStoppingRef.current = false;
         setVolumeLevel(0);
         setIsRecording(false);
+        setMicError('Recording was interrupted by a microphone error. Please try again.');
+      };
 
-        // Pass to parent handler for analysis
-        onRecordingComplete(finalBlob);
+      mediaRecorder.onstop = () => {
+        finalizeRecording(actualMimeType);
       };
 
       mediaRecorder.start(250); // collect chunks every 250ms
@@ -163,13 +218,39 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
       }
       setMicError(errorMsg);
       setIsRecording(false);
-      stopMediaStream();
+      cleanupTimersAndAudio();
     }
   };
 
   const handleStopRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+    if (isStoppingRef.current) return;
+    isStoppingRef.current = true;
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      const mimeType = recorder.mimeType || 'audio/webm';
+      try {
+        if (recorder.state === 'recording') {
+          recorder.requestData();
+        }
+      } catch {
+        // ignore if requestData is unsupported
+      }
+
+      // Safety fallback in case browser fails to emit onstop
+      stopFallbackTimerRef.current = window.setTimeout(() => {
+        if (isStoppingRef.current) {
+          finalizeRecording(mimeType);
+        }
+      }, 1500);
+
+      try {
+        recorder.stop();
+      } catch {
+        finalizeRecording(mimeType);
+      }
+    } else {
+      finalizeRecording(recorder?.mimeType || 'audio/webm');
     }
   };
 
@@ -258,11 +339,11 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
             {isRecording && (
               <>
                 <div
-                  className="absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-25"
+                  className="pointer-events-none absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-25"
                   style={{ transform: `scale(${1 + volumeLevel * 0.005})` }}
                 />
                 <div
-                  className="absolute -inset-3 rounded-full border-2 border-rose-500/40 animate-pulse"
+                  className="pointer-events-none absolute -inset-3 rounded-full border-2 border-rose-500/40 animate-pulse"
                 />
               </>
             )}
@@ -271,7 +352,7 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
               <button
                 type="button"
                 onClick={handleStartRecording}
-                className="w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex flex-col items-center justify-center shadow-lg hover:shadow-xl transition-all transform active:scale-95 cursor-pointer group"
+                className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex flex-col items-center justify-center shadow-lg hover:shadow-xl transition-all transform active:scale-95 cursor-pointer group"
               >
                 <Mic className="w-10 h-10 group-hover:scale-110 transition-transform mb-1" />
                 <span className="text-xs font-bold uppercase tracking-wider">Start</span>
@@ -280,7 +361,7 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
               <button
                 type="button"
                 onClick={handleStopRecording}
-                className="w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex flex-col items-center justify-center shadow-lg hover:shadow-xl transition-all transform active:scale-95 cursor-pointer group"
+                className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex flex-col items-center justify-center shadow-lg hover:shadow-xl transition-all transform active:scale-95 cursor-pointer group"
               >
                 <Square className="w-9 h-9 fill-current group-hover:scale-110 transition-transform mb-1" />
                 <span className="text-xs font-bold uppercase tracking-wider">Stop</span>
@@ -290,7 +371,7 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
 
           <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 mt-4">
             {isRecording
-              ? 'Speaking... No feedback shown while speaking.'
+              ? 'Speaking... Tap Stop when finished.'
               : 'Tap to start speaking your presentation.'}
           </p>
         </div>
