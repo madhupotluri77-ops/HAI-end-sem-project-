@@ -1,22 +1,8 @@
 import { HighlightedSpan, RepeatedWordStat } from '../types/speech';
+import { FILLER_WORDS } from '../config/talkTypes';
 
-// List of target filler words and phrases
-export const FILLER_DICTIONARY = [
-  'um',
-  'uh',
-  'er',
-  'ah',
-  'like',
-  'you know',
-  'basically',
-  'actually',
-  'literally',
-  'kind of',
-  'sort of',
-  'i mean',
-  'so yeah',
-  'right',
-];
+// Re-export for convenience; single source of truth lives in src/config/talkTypes.ts
+export const FILLER_DICTIONARY = FILLER_WORDS;
 
 // Common crutch words that speakers lean on excessively
 export const CRUTCH_WORDS_MAP: Record<string, string> = {
@@ -84,7 +70,7 @@ export function analyzeTranscriptText(
   const fillerCountMap: Record<string, number> = {};
 
   // Sort fillers by length descending so multi-word fillers like "you know" match before "you"
-  const sortedFillers = [...FILLER_DICTIONARY].sort((a, b) => b.length - a.length);
+  const sortedFillers = [...FILLER_WORDS].sort((a, b) => b.length - a.length);
 
   sortedFillers.forEach((filler) => {
     const escaped = filler.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -118,61 +104,51 @@ export function analyzeTranscriptText(
   // 3. Identify Immediately Repeated Words or Phrases
   const repetitionOccurrences: string[] = [];
 
-  // 3a. Single repeated word: \b(\w+)\s+\1\b
-  const singleRepeatRegex = /\b([a-zA-Z]{1,20})\s+([a-zA-Z]{1,20})\b/gi;
+  // 3a. Single repeated word using backreference (catches e.g. "the the project", "to the the project", "and and")
+  const singleRepeatRegex = /\b([a-zA-Z]{1,20})(?:(?:\s*,\s*|\s+)\1)+\b/gi;
   let singleMatch: RegExpExecArray | null;
 
   while ((singleMatch = singleRepeatRegex.exec(cleanTranscript)) !== null) {
-    const firstWord = singleMatch[1].toLowerCase();
-    const secondWord = singleMatch[2].toLowerCase();
+    const startIdx = singleMatch.index;
+    const endIdx = startIdx + singleMatch[0].length;
 
-    if (firstWord === secondWord && firstWord.length > 0) {
-      const startIdx = singleMatch.index;
-      const endIdx = startIdx + singleMatch[0].length;
+    const alreadyCovered = highlightSpans.some(
+      (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
+    );
 
-      const alreadyCovered = highlightSpans.some(
-        (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
-      );
-
-      if (!alreadyCovered) {
-        highlightSpans.push({
-          startIdx,
-          endIdx,
-          type: 'repetition',
-          text: singleMatch[0],
-          suggestion: `Immediate repetition: "${singleMatch[0]}"`,
-        });
-        repetitionOccurrences.push(`"${firstWord} ${secondWord}"`);
-      }
+    if (!alreadyCovered) {
+      highlightSpans.push({
+        startIdx,
+        endIdx,
+        type: 'repetition',
+        text: singleMatch[0],
+        suggestion: `Immediate repetition: "${singleMatch[0]}"`,
+      });
+      repetitionOccurrences.push(`"${singleMatch[0].toLowerCase()}"`);
     }
   }
 
-  // 3b. 2-word phrase repetition: \b(\w+\s+\w+)\s+\1\b
-  const phraseRepeatRegex = /\b([a-zA-Z]+\s+[a-zA-Z]+)\s+([a-zA-Z]+\s+[a-zA-Z]+)\b/gi;
+  // 3b. 2-word phrase repetition using backreference (catches e.g. "we had, we had", "we need we need")
+  const phraseRepeatRegex = /\b([a-zA-Z]+\s+[a-zA-Z]+)(?:(?:\s*,\s*|\s+)\1)+\b/gi;
   let phraseMatch: RegExpExecArray | null;
 
   while ((phraseMatch = phraseRepeatRegex.exec(cleanTranscript)) !== null) {
-    const phrase1 = phraseMatch[1].toLowerCase().replace(/\s+/g, ' ');
-    const phrase2 = phraseMatch[2].toLowerCase().replace(/\s+/g, ' ');
+    const startIdx = phraseMatch.index;
+    const endIdx = startIdx + phraseMatch[0].length;
 
-    if (phrase1 === phrase2) {
-      const startIdx = phraseMatch.index;
-      const endIdx = startIdx + phraseMatch[0].length;
+    const alreadyCovered = highlightSpans.some(
+      (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
+    );
 
-      const alreadyCovered = highlightSpans.some(
-        (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
-      );
-
-      if (!alreadyCovered) {
-        highlightSpans.push({
-          startIdx,
-          endIdx,
-          type: 'repetition',
-          text: phraseMatch[0],
-          suggestion: `Repeated phrase: "${phraseMatch[0]}"`,
-        });
-        repetitionOccurrences.push(`"${phraseMatch[0]}"`);
-      }
+    if (!alreadyCovered) {
+      highlightSpans.push({
+        startIdx,
+        endIdx,
+        type: 'repetition',
+        text: phraseMatch[0],
+        suggestion: `Repeated phrase: "${phraseMatch[0]}"`,
+      });
+      repetitionOccurrences.push(`"${phraseMatch[0].toLowerCase()}"`);
     }
   }
 

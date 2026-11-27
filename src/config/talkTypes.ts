@@ -52,6 +52,27 @@ export const TALK_TYPE_CONFIGS: Record<TalkTypeId, TalkTypeConfig> = {
 
 export const TALK_TYPES_LIST = Object.values(TALK_TYPE_CONFIGS);
 
+/**
+ * Single source-of-truth filler words config array.
+ * Matched in code against the raw verbatim transcript.
+ */
+export const FILLER_WORDS: readonly string[] = [
+  'um',
+  'uh',
+  'er',
+  'ah',
+  'like',
+  'you know',
+  'basically',
+  'actually',
+  'literally',
+  'kind of',
+  'sort of',
+  'i mean',
+  'so yeah',
+  'right',
+];
+
 export function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
