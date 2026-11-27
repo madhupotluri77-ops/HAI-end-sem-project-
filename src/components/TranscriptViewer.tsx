@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { HighlightedSpan, RepeatedWordStat } from '../types/speech';
-import { FileText, Filter, X, Sparkles } from 'lucide-react';
+import { FileText, Filter, X, Sparkles, Info } from 'lucide-react';
 
 interface TranscriptViewerProps {
   transcript: string;
   highlightSpans: HighlightedSpan[];
   fillersCount: number;
   repetitionsCount: number;
+  falseStartsCount?: number;
   activeSelectedWord?: string | null;
   onClearSelectedWord?: () => void;
   repeatedWordStats?: RepeatedWordStat[];
@@ -17,11 +18,12 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
   highlightSpans,
   fillersCount,
   repetitionsCount,
+  falseStartsCount,
   activeSelectedWord,
   onClearSelectedWord,
   repeatedWordStats = [],
 }) => {
-  const [filter, setFilter] = useState<'all' | 'fillers' | 'repeats'>('all');
+  const [filter, setFilter] = useState<'all' | 'fillers' | 'repeats' | 'false_starts'>('all');
   const [selectedSpan, setSelectedSpan] = useState<HighlightedSpan | null>(null);
 
   if (!transcript) {
@@ -32,11 +34,18 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
     );
   }
 
-  // If a specific repeated word is being inspected, locate all its occurrences
+  const resolvedFalseStartsCount =
+    typeof falseStartsCount === 'number'
+      ? falseStartsCount
+      : highlightSpans.filter((s) => s.type === 'false_start').length || repetitionsCount;
+
+  const repeatedHighlightsCount = highlightSpans.filter((s) => s.type === 'repetition').length;
+
+  // Locate occurrences when inspecting a specific word
   const wordOccurrences = React.useMemo(() => {
     if (!activeSelectedWord) return [];
-    const lowerWord = activeSelectedWord.toLowerCase();
-    const regex = new RegExp(`\\b${lowerWord}\\b`, 'gi');
+    const escaped = activeSelectedWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`\\b${escaped}\\b`, 'gi');
     const matches: { startIdx: number; endIdx: number; text: string }[] = [];
     let m: RegExpExecArray | null;
     while ((m = regex.exec(transcript)) !== null) {
@@ -49,9 +58,36 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
     return matches;
   }, [transcript, activeSelectedWord]);
 
-  // Split transcript into highlighted segments
+  const getSpanStyle = (type: HighlightedSpan['type']) => {
+    if (type === 'filler') {
+      return {
+        classes:
+          'bg-orange-100 hover:bg-orange-200 text-orange-950 dark:bg-orange-950/70 dark:hover:bg-orange-900/80 dark:text-orange-200 border-b-2 border-orange-500',
+        badge:
+          'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-300 dark:border-orange-800',
+        label: 'Filler Word',
+      };
+    }
+    if (type === 'false_start') {
+      return {
+        classes:
+          'bg-yellow-100 hover:bg-yellow-200 text-yellow-950 dark:bg-yellow-950/70 dark:hover:bg-yellow-900/80 dark:text-yellow-200 border-b-2 border-yellow-500',
+        badge:
+          'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-300 border-yellow-300 dark:border-yellow-800',
+        label: 'False Start',
+      };
+    }
+    return {
+      classes:
+        'bg-rose-100 hover:bg-rose-200 text-rose-950 dark:bg-rose-950/70 dark:hover:bg-rose-900/80 dark:text-rose-200 border-b-2 border-rose-500',
+      badge:
+        'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800',
+      label: 'Repeated Word / Phrase',
+    };
+  };
+
   const renderHighlightedText = () => {
-    // Mode A: Highlighting a specific chosen repeated word
+    // Mode A: Inspecting a specific word from RepeatedWordsInspector or ClarityPanel
     if (activeSelectedWord && wordOccurrences.length > 0) {
       const elements: React.ReactNode[] = [];
       let lastIndex = 0;
@@ -68,7 +104,7 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
         elements.push(
           <mark
             key={`word-occ-${idx}`}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-500 text-white font-extrabold shadow-xs transition-transform"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-600 text-white font-extrabold shadow-xs"
             title={`Occurrence #${idx + 1} of "${activeSelectedWord}"`}
           >
             <span>{transcript.slice(occ.startIdx, occ.endIdx)}</span>
@@ -82,25 +118,27 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
       });
 
       if (lastIndex < transcript.length) {
-        elements.push(
-          <span key="text-end-occ">{transcript.slice(lastIndex)}</span>
-        );
+        elements.push(<span key="text-end-occ">{transcript.slice(lastIndex)}</span>);
       }
 
       return elements;
     }
 
-    // Mode B: Standard general highlights (fillers & immediate repetitions)
-    const activeSpans = highlightSpans.filter((span) => {
-      if (filter === 'fillers') return span.type === 'filler';
-      if (filter === 'repeats') return span.type === 'repetition';
-      return true;
-    });
+    // Mode B: Standard highlights (Orange = filler, Red = repeated, Yellow = false start)
+    const activeSpans = highlightSpans
+      .filter((span) => {
+        if (filter === 'fillers') return span.type === 'filler';
+        if (filter === 'repeats') return span.type === 'repetition';
+        if (filter === 'false_starts') return span.type === 'false_start';
+        return true;
+      })
+      .sort((a, b) => a.startIdx - b.startIdx);
 
     const elements: React.ReactNode[] = [];
     let lastIndex = 0;
 
     activeSpans.forEach((span, idx) => {
+      if (span.startIdx < lastIndex) return; // safety guard against overlap
       if (span.startIdx > lastIndex) {
         elements.push(
           <span key={`text-${idx}-${lastIndex}`}>
@@ -109,18 +147,19 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
         );
       }
 
-      const isFiller = span.type === 'filler';
-      const highlightClasses = isFiller
-        ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-950/70 dark:hover:bg-amber-900/80 dark:text-amber-200 border-b-2 border-amber-500 font-medium'
-        : 'bg-purple-100 hover:bg-purple-200 text-purple-900 dark:bg-purple-950/70 dark:hover:bg-purple-900/80 dark:text-purple-200 border-b-2 border-purple-500 font-medium';
+      const style = getSpanStyle(span.type);
+      const isSelected =
+        selectedSpan?.startIdx === span.startIdx && selectedSpan?.endIdx === span.endIdx;
 
       elements.push(
         <button
           type="button"
           key={`span-${idx}-${span.startIdx}`}
-          onClick={() => setSelectedSpan(span)}
-          className={`inline-block px-1 py-0.5 rounded cursor-pointer transition-colors ${highlightClasses}`}
-          title={`${isFiller ? 'Filler word' : 'Repeated phrase'}: "${span.text}"`}
+          onClick={() => setSelectedSpan(isSelected ? null : span)}
+          className={`inline-block px-1 py-0.5 rounded font-medium cursor-pointer transition-all ${style.classes} ${
+            isSelected ? 'ring-2 ring-stone-900 dark:ring-white' : ''
+          }`}
+          title={`${style.label}: Click for explanation`}
         >
           {transcript.slice(span.startIdx, span.endIdx)}
         </button>
@@ -144,15 +183,20 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-stone-800">
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4 text-stone-500" />
-          <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-            Verbatim Transcript
-          </h4>
+          <div>
+            <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+              Transcript Analysis
+            </h4>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">
+              Click any highlighted word or phrase to inspect why it was flagged.
+            </p>
+          </div>
         </div>
 
         {/* Filter buttons */}
         {!activeSelectedWord ? (
-          <div className="flex items-center gap-1.5 text-xs">
-            <Filter className="w-3 h-3 text-stone-400 mr-1" />
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <Filter className="w-3 h-3 text-stone-400 mr-0.5" />
             <button
               type="button"
               onClick={() => setFilter('all')}
@@ -162,15 +206,15 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
                   : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
               }`}
             >
-              All Highlights
+              All
             </button>
             <button
               type="button"
               onClick={() => setFilter('fillers')}
               className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
                 filter === 'fillers'
-                  ? 'bg-amber-500 text-white font-bold'
-                  : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100'
+                  ? 'bg-orange-500 text-white font-bold'
+                  : 'bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300 hover:bg-orange-100'
               }`}
             >
               Fillers ({fillersCount})
@@ -180,11 +224,22 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
               onClick={() => setFilter('repeats')}
               className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
                 filter === 'repeats'
-                  ? 'bg-purple-600 text-white font-bold'
-                  : 'bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-300 hover:bg-purple-100'
+                  ? 'bg-rose-600 text-white font-bold'
+                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 hover:bg-rose-100'
               }`}
             >
-              Repeated Stammers ({repetitionsCount})
+              Repeated ({repeatedHighlightsCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('false_starts')}
+              className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
+                filter === 'false_starts'
+                  ? 'bg-yellow-500 text-stone-950 font-bold'
+                  : 'bg-yellow-50 dark:bg-yellow-950/40 text-yellow-800 dark:text-yellow-300 hover:bg-yellow-100'
+              }`}
+            >
+              False Starts ({resolvedFalseStartsCount})
             </button>
           </div>
         ) : (
@@ -210,6 +265,49 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
         )}
       </div>
 
+      {/* Interactive Explanation Drawer when a highlighted word is clicked */}
+      {selectedSpan && !activeSelectedWord && (
+        <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex items-start justify-between gap-3">
+          <div className="space-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full font-bold border text-[11px] ${
+                  getSpanStyle(selectedSpan.type).badge
+                }`}
+              >
+                {getSpanStyle(selectedSpan.type).label}
+              </span>
+              <span className="font-extrabold text-sm text-stone-900 dark:text-stone-100">
+                "{selectedSpan.text}"
+              </span>
+            </div>
+            <p className="text-stone-700 dark:text-stone-300 leading-relaxed">
+              {selectedSpan.explanation ||
+                (selectedSpan.type === 'filler'
+                  ? `Detected filler word "${selectedSpan.text}" interrupting sentence momentum.`
+                  : selectedSpan.type === 'false_start'
+                    ? `Immediate false start / stammer detected on "${selectedSpan.text}".`
+                    : `Repeated word or phrase "${selectedSpan.text}" detected across your speech.`)}
+            </p>
+            {selectedSpan.suggestion && (
+              <p className="text-indigo-700 dark:text-indigo-300 font-medium flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{selectedSpan.suggestion}</span>
+              </p>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSelectedSpan(null)}
+            className="p-1 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-700/60 cursor-pointer"
+            title="Close explanation"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       {/* Transcript text container */}
       <div className="text-sm sm:text-base leading-relaxed text-stone-800 dark:text-stone-200 font-normal select-text whitespace-pre-wrap">
         {renderHighlightedText()}
@@ -217,14 +315,18 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
 
       {/* Footer Legend */}
       <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500 dark:text-stone-400">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
             <span>Filler words ({fillersCount})</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-            <span>Repeated phrases ({repetitionsCount})</span>
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+            <span>Repeated words/phrases ({repeatedHighlightsCount})</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-yellow-400" />
+            <span>False starts ({resolvedFalseStartsCount})</span>
           </div>
           {repeatedWordStats.length > 0 && (
             <div className="flex items-center gap-1.5">
@@ -233,13 +335,6 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
             </div>
           )}
         </div>
-
-        {selectedSpan && (
-          <div className="text-stone-700 dark:text-stone-300 font-medium">
-            Selected: <strong className="font-bold">"{selectedSpan.text}"</strong> (
-            {selectedSpan.type === 'filler' ? 'Filler word' : 'Repeated phrase'})
-          </div>
-        )}
       </div>
     </div>
   );

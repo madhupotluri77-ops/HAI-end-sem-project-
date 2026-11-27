@@ -35,7 +35,7 @@ const getAiClient = () => {
 
 /**
  * Endpoint: POST /api/transcribe
- * Transcribes audio verbatim, strictly preserving fillers and repetitions
+ * Transcribes audio verbatim, strictly preserving fillers, false starts, and repetitions
  */
 app.post('/api/transcribe', async (req: Request, res: Response) => {
   try {
@@ -52,7 +52,6 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       });
     }
 
-    // Standardize mimeType
     const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
 
     const audioPart = {
@@ -67,11 +66,10 @@ CRITICAL SPEECH COACHING INSTRUCTIONS:
 - You are producing a verbatim transcript for a public speaking coach.
 - You MUST preserve all hesitation sounds, fillers, and stammers exactly as uttered, including:
   "um", "uh", "er", "ah", "like", "you know", "basically", "actually", "literally", "kind of", "sort of", "i mean", "so yeah", "right".
-- You MUST preserve all immediate repeated words or phrases (e.g. "and and", "we need we need", "I think I think").
+- You MUST preserve all immediate repeated words, false starts, or stammers (e.g. "and and", "we need we need", "I think, I think", "th-that").
 - Do NOT clean up, fix grammar, censor, or omit any spoken word or filler sound.
 - Return ONLY the exact verbatim transcript as plain text.`;
 
-    // Attempt with gemini-3.5-transcribe first (or gemini-3.8-flash fallback)
     let transcript = '';
     try {
       const response = await ai.models.generateContent({
@@ -82,9 +80,9 @@ CRITICAL SPEECH COACHING INSTRUCTIONS:
       });
       transcript = response.text || '';
     } catch (modelErr: any) {
-      console.warn('gemini-3.5-transcribe attempt had an issue, falling back to gemini-3.8-flash:', modelErr?.message);
+      console.warn('gemini-3.5-transcribe attempt had an issue, falling back to gemini-4-hydrogen:', modelErr?.message);
       const fallbackResponse = await ai.models.generateContent({
-        model: 'gemini-3.8-flash',
+        model: 'gemini-4-hydrogen',
         contents: {
           parts: [audioPart, { text: promptText }],
         },
@@ -102,13 +100,110 @@ CRITICAL SPEECH COACHING INSTRUCTIONS:
 });
 
 /**
+ * Endpoint: POST /api/analyze-clarity
+ * Evaluates pronunciation, articulation, and speech intelligibility directly from audio + transcript
+ */
+app.post('/api/analyze-clarity', async (req: Request, res: Response) => {
+  try {
+    const { audioBase64, mimeType = 'audio/webm', transcript } = req.body;
+
+    if (!audioBase64 || !transcript) {
+      return res.status(400).json({ error: 'Missing audioBase64 or transcript for clarity analysis' });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(500).json({
+        error: 'GEMINI_API_KEY is not configured on the server.',
+      });
+    }
+
+    const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
+    const audioPart = {
+      inlineData: {
+        mimeType: cleanMime,
+        data: audioBase64,
+      },
+    };
+
+    const systemInstruction = `You are a speech intelligibility and pronunciation coach evaluating a student presentation recording.
+Listen carefully to the audio alongside the verbatim transcript.
+Evaluate:
+1. "score": Integer 0-100 reflecting overall pronunciation clarity, consonant crispness, and intelligibility.
+2. "intelligibilityLabel": One of "Clear", "Mostly Clear", or "Needs Clarity".
+3. "summary": 1-2 specific, encouraging sentences describing how clearly the speaker articulated words in this recording.
+4. "unclearWords": Up to 6 words or short phrases actually present in the transcript that sounded rushed, slurred, mumbled, clipped, or mispronounced in the audio. Return an empty array [] if articulation was clean throughout. Never invent words that are not in the transcript.
+5. "suggestions": 2-3 concrete, practical articulation/pronunciation tips tailored to what you heard in this recording.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          audioPart,
+          {
+            text: `Verbatim transcript of this recording:\n"${transcript.slice(0, 4000)}"\n\nEvaluate pronunciation and speech intelligibility accurately.`,
+          },
+        ],
+      },
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            score: { type: Type.INTEGER },
+            intelligibilityLabel: {
+              type: Type.STRING,
+              enum: ['Clear', 'Mostly Clear', 'Needs Clarity'],
+            },
+            summary: { type: Type.STRING },
+            unclearWords: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  word: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                  suggestion: { type: Type.STRING },
+                },
+                required: ['word', 'reason', 'suggestion'],
+              },
+            },
+            suggestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: ['score', 'intelligibilityLabel', 'summary', 'unclearWords', 'suggestions'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    return res.json({
+      available: true,
+      score: typeof parsed.score === 'number' ? Math.max(0, Math.min(100, Math.round(parsed.score))) : undefined,
+      intelligibilityLabel: parsed.intelligibilityLabel || 'Mostly Clear',
+      summary: parsed.summary || '',
+      unclearWords: Array.isArray(parsed.unclearWords) ? parsed.unclearWords : [],
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+    });
+  } catch (error: any) {
+    console.error('Clarity analysis error:', error);
+    return res.status(500).json({
+      error: error?.message || 'Speech clarity analysis could not be completed.',
+    });
+  }
+});
+
+/**
  * Endpoint: POST /api/coaching-tips
- * Generates 2 friendly, practical coaching tips for the two weakest metrics chosen in code.
- * Tells the model NOT to invent numbers.
+ * Generates 2 coaching tips for the weakest metrics AND personalized AI feedback
+ * (strongest areas, weakest areas, and 3 specific improvement suggestions grounded in the actual presentation).
  */
 app.post('/api/coaching-tips', async (req: Request, res: Response) => {
   try {
-    const { talkType, weakestMetrics, transcriptSnippet } = req.body;
+    const { talkType, targetDuration, weakestMetrics, allMetrics, transcript, transcriptSnippet } = req.body;
 
     if (!weakestMetrics || !Array.isArray(weakestMetrics) || weakestMetrics.length === 0) {
       return res.status(400).json({ error: 'Missing weakestMetrics array' });
@@ -121,28 +216,39 @@ app.post('/api/coaching-tips', async (req: Request, res: Response) => {
       });
     }
 
-    const systemInstruction = `You are a supportive, expert speech coach for university and school students.
-You will be provided with exactly TWO metrics that are furthest from their targets for a presentation practice run.
-For each of the two issues, generate:
-1. "issue": A crisp, plain-language title of the problem (e.g., "Rushed Pace", "High Filler Word Count", "Unplanned Long Pauses", "Presentation Overrun").
-2. "tip": ONE practical, actionable, reassuring tip (1-2 sentences). Give concrete physical techniques (e.g. taking a breath, grounding feet, pausing instead of saying "um", tapping notes).
-3. "goal": ONE realistic target for the very next attempt (e.g., "Aim for under 5 filler words" or "Pace yourself to finish within 2 minutes").
+    const fullTranscript = (transcript || transcriptSnippet || '').slice(0, 4000);
+
+    const systemInstruction = `You are a supportive, expert speech coach for students.
+You will be given:
+- The presentation format and target duration
+- Computed speech evaluation metrics (chosen strictly in code)
+- The verbatim transcript of the student's actual presentation
+
+Generate:
+1. "tips": Exactly 2 practical coaching tips corresponding to the 2 weakest metrics provided. Each has: "metricId", "issue", "tip" (concrete physical cue, 1-2 sentences), and "goal" (realistic target for the next run).
+2. "personalizedFeedback": Tailored strictly to THIS presentation's actual metrics and transcript content:
+   - "strongestAreas": Exactly 2 items ({ "area", "detail" }) highlighting what the speaker did best, citing actual metrics or moments from their transcript.
+   - "weakestAreas": Exactly 2 items ({ "area", "detail" }) highlighting the 2 weakest areas based on the metrics, referencing specific transcript moments where relevant.
+   - "suggestions": Exactly 3 specific, non-generic improvement suggestions ({ "title", "action", "impact" }) directly tied to this speech's content, phrasing, pacing, or structure.
 
 CRITICAL RULES:
 - Never invent numbers or contradict the provided metrics.
-- Keep tips friendly, encouraging, and free of academic jargon.
-- Return strictly JSON matching the required schema.`;
+- Never write generic advice like "practice more" or "be confident"—reference specific words, transitions, or metrics from this speech.
+- Return strictly JSON matching the schema.`;
 
     const prompt = `Talk Type: ${talkType || 'Presentation'}
+Target Duration: ${targetDuration ? `${targetDuration}s` : 'Not specified'}
+
 Weakest Metrics (chosen in code):
 ${JSON.stringify(weakestMetrics, null, 2)}
 
-${transcriptSnippet ? `Brief Transcript Sample: "${transcriptSnippet.slice(0, 400)}..."` : ''}
+${allMetrics ? `All Evaluation Metrics:\n${JSON.stringify(allMetrics, null, 2)}\n` : ''}
+${fullTranscript ? `Actual Presentation Transcript:\n"${fullTranscript}"` : ''}
 
-Provide coaching tips for these two metrics.`;
+Generate the 2 targeted coaching tips and the personalized feedback summary.`;
 
     const response = await ai.models.generateContent({
-      model: 'gemini-3.8-flash',
+      model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
         systemInstruction,
@@ -152,7 +258,6 @@ Provide coaching tips for these two metrics.`;
           properties: {
             tips: {
               type: Type.ARRAY,
-              description: 'Exactly 2 coaching tips corresponding to the weakest metrics.',
               items: {
                 type: Type.OBJECT,
                 properties: {
@@ -164,8 +269,48 @@ Provide coaching tips for these two metrics.`;
                 required: ['issue', 'tip', 'goal'],
               },
             },
+            personalizedFeedback: {
+              type: Type.OBJECT,
+              properties: {
+                strongestAreas: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      area: { type: Type.STRING },
+                      detail: { type: Type.STRING },
+                    },
+                    required: ['area', 'detail'],
+                  },
+                },
+                weakestAreas: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      area: { type: Type.STRING },
+                      detail: { type: Type.STRING },
+                    },
+                    required: ['area', 'detail'],
+                  },
+                },
+                suggestions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      action: { type: Type.STRING },
+                      impact: { type: Type.STRING },
+                    },
+                    required: ['title', 'action', 'impact'],
+                  },
+                },
+              },
+              required: ['strongestAreas', 'weakestAreas', 'suggestions'],
+            },
           },
-          required: ['tips'],
+          required: ['tips', 'personalizedFeedback'],
         },
       },
     });

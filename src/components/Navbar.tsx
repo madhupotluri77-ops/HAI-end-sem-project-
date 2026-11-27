@@ -1,6 +1,8 @@
 import React from 'react';
 import { Mic2, Moon, Sun, BarChart2, Home, LayoutDashboard } from 'lucide-react';
 import { TalkTypeConfig } from '../types/speech';
+import { formatTime } from '../config/talkTypes';
+
 
 interface NavbarProps {
   currentScreen: 'setup' | 'record' | 'dashboard' | 'progress';
@@ -93,7 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Talk Type badge */}
           <div className="hidden md:flex items-center pl-2 ml-1 border-l border-stone-200 dark:border-stone-800">
             <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-              Target: <strong className="font-semibold text-stone-800 dark:text-stone-200">{activeTalkConfig.name}</strong>
+              Target: <strong className="font-semibold text-stone-800 dark:text-stone-200">{activeTalkConfig.name}</strong> ({formatTime(activeTalkConfig.targetDurationSeconds)})
             </span>
           </div>
 

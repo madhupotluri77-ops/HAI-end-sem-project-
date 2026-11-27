@@ -15,263 +15,336 @@ export function computeSpeechScores(
   audio: AudioAnalysisResult,
   text: TextAnalysisResult
 ): ScoreCalculationResult {
-  // 1. DURATION METRIC
+  // 1. DURATION METRIC (Ideal: within ±5%, Warning: 5-10%, Needs attention: >10%)
   const actualDuration = audio.durationSeconds;
   const targetDuration = config.targetDurationSeconds;
-  const [minDur, maxDur] = config.durationRange;
+  const diffSeconds = Math.round(actualDuration - targetDuration);
+  const absDiffSeconds = Math.abs(diffSeconds);
+  const deviationPct =
+    targetDuration > 0 ? Number(((absDiffSeconds / targetDuration) * 100).toFixed(1)) : 0;
 
   let durationScore = 100;
   let durationStatus: MetricEvaluation['status'] = 'green';
-  let durationDeviation = 0;
-  let durationFeedback = 'Spot on time';
+  let durationFeedback = 'Within ±5% of target duration';
+  let deltaDisplay = 'On target';
 
-  if (actualDuration >= minDur && actualDuration <= maxDur) {
-    durationScore = 95 + Math.round(5 * (1 - Math.abs(actualDuration - targetDuration) / (maxDur - minDur || 1)));
-    durationStatus = 'green';
-    durationDeviation = 0;
-    durationFeedback = 'Well-timed delivery';
-  } else if (actualDuration < minDur) {
-    const diff = minDur - actualDuration;
-    durationDeviation = (diff / targetDuration) * 100;
-    durationScore = Math.max(30, Math.round(90 - durationDeviation * 1.8));
-    durationStatus = durationScore >= 70 ? 'amber' : 'red';
-    durationFeedback = `Under time target by ${Math.round(diff)}s`;
-  } else {
-    const diff = actualDuration - maxDur;
-    durationDeviation = (diff / targetDuration) * 100;
-    durationScore = Math.max(30, Math.round(90 - durationDeviation * 1.8));
-    durationStatus = durationScore >= 70 ? 'amber' : 'red';
-    durationFeedback = `Over time target by ${Math.round(diff)}s`;
+  if (diffSeconds > 0) {
+    deltaDisplay = `+${diffSeconds}s exceeded`;
+  } else if (diffSeconds < 0) {
+    deltaDisplay = `${absDiffSeconds}s remaining`;
   }
+
+  if (deviationPct <= 5.0) {
+    durationScore = Math.max(90, Math.round(100 - deviationPct * 2));
+    durationStatus = 'green';
+    durationFeedback =
+      absDiffSeconds <= 2
+        ? 'Right on your target duration.'
+        : diffSeconds > 0
+          ? `Within ±5% target (+${diffSeconds}s).`
+          : `Within ±5% target (${absDiffSeconds}s remaining).`;
+  } else if (deviationPct <= 10.0) {
+    durationScore = Math.max(68, Math.round(88 - (deviationPct - 5) * 4));
+    durationStatus = 'amber';
+    durationFeedback =
+      diffSeconds > 0
+        ? `Exceeded target by ${diffSeconds}s (${deviationPct}% over).`
+        : `${absDiffSeconds}s remaining under target (${deviationPct}% short).`;
+  } else {
+    durationScore = Math.max(25, Math.round(67 - (deviationPct - 10) * 1.4));
+    durationStatus = 'red';
+    durationFeedback =
+      diffSeconds > 0
+        ? `Exceeded target by ${diffSeconds}s (${deviationPct}% deviation).`
+        : `Ended ${absDiffSeconds}s early (${deviationPct}% short of target).`;
+  }
+
+  const minIdeal = Math.round(targetDuration * 0.95);
+  const maxIdeal = Math.round(targetDuration * 1.05);
 
   const durationMetric: MetricEvaluation = {
     id: 'duration',
     name: 'Duration',
     valueDisplay: formatTime(actualDuration),
     rawNumericValue: actualDuration,
-    targetDisplay: `${formatTime(targetDuration)} (${formatTime(minDur)} – ${formatTime(maxDur)})`,
+    targetDisplay: `${formatTime(targetDuration)} (±5%)`,
     status: durationStatus,
     score: durationScore,
-    deviationPercent: durationDeviation,
+    deviationPercent: deviationPct,
     feedbackLabel: durationFeedback,
-    shortSummary: `${formatTime(actualDuration)} vs target ${formatTime(targetDuration)}`,
-    details: `Your speech ran for ${formatTime(actualDuration)}. Target window is ${formatTime(minDur)} to ${formatTime(maxDur)}.`,
+    shortSummary: `${formatTime(actualDuration)} vs ${formatTime(targetDuration)} (${deltaDisplay})`,
+    details: `Actual duration: ${formatTime(actualDuration)}. Target: ${formatTime(targetDuration)} (ideal ±5% window: ${formatTime(minIdeal)}–${formatTime(maxIdeal)}). Difference: ${deltaDisplay}.`,
+    subMetrics: [
+      { label: 'Actual', value: formatTime(actualDuration) },
+      { label: 'Target', value: formatTime(targetDuration) },
+      { label: diffSeconds >= 0 ? 'Exceeded' : 'Remaining', value: deltaDisplay },
+    ],
   };
 
-  // 2. PACE METRIC (Words Per Minute)
+  // 2. SPEAKING PACE METRIC (Ideal: 120-150 WPM, Warning: 100-119 or 151-160, Needs attention: <100 or >160)
   const actualPace = text.wordsPerMinute;
-  const [minPace, maxPace] = config.idealPaceRange;
-  const paceMidpoint = (minPace + maxPace) / 2;
+  const minIdealPace = 120;
+  const maxIdealPace = 150;
 
-  let paceScore = 100;
+  let paceScore = 96;
   let paceStatus: MetricEvaluation['status'] = 'green';
   let paceDeviation = 0;
-  let paceFeedback = 'Ideal tempo';
+  let paceFeedback = 'Your speaking pace is clear, natural, and easy for listeners to follow.';
 
-  if (actualPace >= minPace && actualPace <= maxPace) {
-    paceScore = 95;
+  if (actualPace >= minIdealPace && actualPace <= maxIdealPace) {
+    const distFromMid = Math.abs(actualPace - 135);
+    paceScore = Math.round(100 - (distFromMid / 15) * 6);
     paceStatus = 'green';
     paceDeviation = 0;
-    paceFeedback = 'Comfortable, natural pace';
-  } else if (actualPace < minPace) {
-    const diff = minPace - actualPace;
-    paceDeviation = (diff / paceMidpoint) * 100;
-    paceScore = Math.max(25, Math.round(90 - paceDeviation * 2));
-    paceStatus = paceScore >= 70 ? 'amber' : 'red';
-    paceFeedback = diff > 25 ? 'Noticeably slow' : 'Slightly slow';
+    paceFeedback = 'Your speaking pace is clear, natural, and easy for listeners to follow.';
+  } else if (actualPace >= 100 && actualPace <= 119) {
+    const diff = 120 - actualPace;
+    paceDeviation = Number(((diff / 135) * 100).toFixed(1));
+    paceScore = Math.max(66, Math.round(84 - diff * 0.9));
+    paceStatus = 'amber';
+    paceFeedback =
+      'Your speaking pace is slightly slow. Try speaking more naturally and confidently.';
+  } else if (actualPace >= 151 && actualPace <= 160) {
+    const diff = actualPace - 150;
+    paceDeviation = Number(((diff / 135) * 100).toFixed(1));
+    paceScore = Math.max(66, Math.round(84 - diff * 1.5));
+    paceStatus = 'amber';
+    paceFeedback =
+      'Your speaking pace is slightly fast. Pause briefly after key points so ideas land.';
+  } else if (actualPace < 100) {
+    const diff = 120 - actualPace;
+    paceDeviation = Number(((diff / 135) * 100).toFixed(1));
+    paceScore = Math.max(25, Math.round(64 - (100 - actualPace) * 0.9));
+    paceStatus = 'red';
+    paceFeedback =
+      'Your speaking pace is noticeably slow. Keep momentum moving naturally between points.';
   } else {
-    const diff = actualPace - maxPace;
-    paceDeviation = (diff / paceMidpoint) * 100;
-    paceScore = Math.max(25, Math.round(90 - paceDeviation * 1.9));
-    paceStatus = paceScore >= 70 ? 'amber' : 'red';
-    paceFeedback = diff > 25 ? 'Rushing through points' : 'Slightly fast';
+    // > 160
+    const diff = actualPace - 150;
+    paceDeviation = Number(((diff / 135) * 100).toFixed(1));
+    paceScore = Math.max(25, Math.round(64 - (actualPace - 160) * 0.9));
+    paceStatus = 'red';
+    paceFeedback =
+      'Your speaking pace is too fast. Slow down and breathe at sentence boundaries for clarity.';
   }
 
   const paceMetric: MetricEvaluation = {
     id: 'pace',
-    name: 'Pace',
-    valueDisplay: `${actualPace} wpm`,
+    name: 'Speaking Pace',
+    valueDisplay: `${actualPace} WPM`,
     rawNumericValue: actualPace,
-    targetDisplay: `${minPace} – ${maxPace} wpm`,
+    targetDisplay: '120 – 150 WPM',
     status: paceStatus,
     score: paceScore,
     deviationPercent: paceDeviation,
     feedbackLabel: paceFeedback,
-    shortSummary: `${actualPace} words/min (ideal: ${minPace}–${maxPace})`,
-    details: `You spoke at ${actualPace} words per minute. Target range is ${minPace}–${maxPace} WPM for clear comprehension.`,
+    shortSummary: `${actualPace} words/min (ideal: 120–150 WPM)`,
+    details: `You spoke ${text.wordCount} words at ${actualPace} words per minute. Ideal range is 120–150 WPM; 100–119 or 151–160 WPM needs slight adjustment.`,
+    subMetrics: [
+      { label: 'Speed', value: `${actualPace} WPM` },
+      { label: 'Total Words', value: `${text.wordCount}` },
+    ],
   };
 
-  // 3. FILLER WORDS METRIC
+  // 3. FILLER WORDS METRIC (Ideal: 0-2/min, Warning: 2-4/min, Needs attention: >4/min)
   const fillersCount = text.fillersCount;
   const fillersPerMin = text.fillersPerMinute;
-  const targetFillersPerMin = config.targetFillersPerMin;
 
-  let fillerScore = 100;
+  let fillerScore = 98;
   let fillerStatus: MetricEvaluation['status'] = 'green';
   let fillerDeviation = 0;
-  let fillerFeedback = 'Crisp & filler-free';
+  let fillerFeedback = 'Clean delivery with minimal filler words.';
 
-  if (fillersPerMin <= 1.0) {
-    fillerScore = 98;
+  if (fillersPerMin <= 2.0) {
+    fillerScore = Math.max(85, Math.round(100 - fillersPerMin * 7.5));
     fillerStatus = 'green';
     fillerDeviation = 0;
-    fillerFeedback = 'Excellent clarity';
-  } else if (fillersPerMin <= targetFillersPerMin) {
-    fillerScore = 85;
-    fillerStatus = 'green';
-    fillerDeviation = 5;
-    fillerFeedback = 'Acceptable filler count';
-  } else if (fillersPerMin <= targetFillersPerMin * 1.9) {
-    fillerDeviation = ((fillersPerMin - targetFillersPerMin) / targetFillersPerMin) * 80;
-    fillerScore = Math.max(62, Math.round(82 - fillerDeviation * 0.4));
+    fillerFeedback =
+      fillersCount === 0
+        ? 'Zero filler words detected—crisp and confident delivery.'
+        : `Within ideal range (${fillersPerMin}/min).`;
+  } else if (fillersPerMin <= 4.0) {
+    fillerDeviation = Number((((fillersPerMin - 2.0) / 2.0) * 40).toFixed(1));
+    fillerScore = Math.max(60, Math.round(82 - (fillersPerMin - 2.0) * 10));
     fillerStatus = 'amber';
-    fillerFeedback = 'Noticeable fillers';
+    fillerFeedback = `Moderate filler rate (${fillersPerMin}/min). Try replacing fillers with silent pauses.`;
   } else {
-    fillerDeviation = ((fillersPerMin - targetFillersPerMin) / targetFillersPerMin) * 100;
-    fillerScore = Math.max(25, Math.round(65 - fillerDeviation * 0.35));
+    fillerDeviation = Number((((fillersPerMin - 2.0) / 2.0) * 65).toFixed(1));
+    fillerScore = Math.max(20, Math.round(58 - (fillersPerMin - 4.0) * 7));
     fillerStatus = 'red';
-    fillerFeedback = 'High filler concentration';
+    fillerFeedback = `High filler rate (${fillersPerMin}/min). Slow down and pause silently instead of saying "um" or "like".`;
   }
+
+  const fillerBreakdownText =
+    text.fillerList.length > 0
+      ? text.fillerList
+          .slice(0, 5)
+          .map((f) => `"${f.word}" (${f.count})`)
+          .join(', ')
+      : 'None detected';
 
   const fillerMetric: MetricEvaluation = {
     id: 'fillers',
-    name: 'Filler words',
+    name: 'Filler Words',
     valueDisplay: `${fillersCount} (${fillersPerMin}/min)`,
-    rawNumericValue: fillersCount,
-    targetDisplay: `< ${targetFillersPerMin} / min`,
+    rawNumericValue: fillersPerMin,
+    targetDisplay: '0 – 2 / min',
     status: fillerStatus,
     score: fillerScore,
     deviationPercent: fillerDeviation,
     feedbackLabel: fillerFeedback,
-    shortSummary: `${fillersCount} fillers detected (${fillersPerMin}/min)`,
-    details: `${fillersCount} filler words detected (${fillersPerMin} per minute). Common: ${
-      text.fillerList.map((f) => `"${f.word}" (${f.count})`).slice(0, 3).join(', ') || 'none'
-    }.`,
+    shortSummary: `${fillersCount} fillers (${fillersPerMin}/min)`,
+    details: `Detected ${fillersCount} filler words (${fillersPerMin}/min). Breakdown: ${fillerBreakdownText}.`,
+    subMetrics: text.fillerList.slice(0, 4).map((f) => ({
+      label: `"${f.word}"`,
+      value: `${f.count}×`,
+    })),
   };
 
-  // 4. REPEATED WORDS / PHRASES METRIC
-  const repeatsCount = text.repetitionsCount;
-  const topRepeatedCrutch = text.repeatedWordStats.filter((r) => r.isCrutchWord || r.count >= 3);
-  const crutchCount = topRepeatedCrutch.reduce((acc, r) => acc + r.count, 0);
+  // 4. REPEATED WORDS & PHRASES METRIC (Ideal: 0-2%, Warning: 2-4%, Needs attention: >4%)
+  const repetitionPct = text.repetitionPercentage;
+  const falseStartsCount = text.falseStartsCount;
+  const repeatedPhrasesCount = text.repeatedPhrasesCount;
+  const repeatedWordsUniqueCount = text.repeatedWordStats.length;
 
-  let repeatScore = 100;
+  let repeatScore = 98;
   let repeatStatus: MetricEvaluation['status'] = 'green';
   let repeatDeviation = 0;
-  let repeatFeedback = 'Clean vocabulary & continuity';
+  let repeatFeedback = 'Smooth fluency with varied phrasing.';
 
-  if (repeatsCount === 0 && topRepeatedCrutch.length <= 1) {
-    repeatScore = 100;
+  if (repetitionPct <= 2.0) {
+    repeatScore = Math.max(85, Math.round(100 - repetitionPct * 7));
     repeatStatus = 'green';
     repeatDeviation = 0;
-    repeatFeedback = 'Zero false starts, varied vocabulary';
-  } else if (repeatsCount <= 1 && topRepeatedCrutch.length <= 2) {
-    repeatScore = 85;
-    repeatStatus = 'green';
-    repeatDeviation = 12;
-    repeatFeedback = 'Minor word repetition';
-  } else if (repeatsCount <= 2 || topRepeatedCrutch.length <= 4) {
-    repeatScore = 70;
+    repeatFeedback =
+      text.intentionalRepetitionsCount > 0
+        ? `Low non-intentional repetition (${repetitionPct}%). Intentional emphasis was not penalized.`
+        : `Low repetition (${repetitionPct}% of words).`;
+  } else if (repetitionPct <= 4.0) {
+    repeatDeviation = Number((((repetitionPct - 2.0) / 2.0) * 45).toFixed(1));
+    repeatScore = Math.max(60, Math.round(82 - (repetitionPct - 2.0) * 10));
     repeatStatus = 'amber';
-    repeatDeviation = 32;
-    repeatFeedback = `${repeatsCount > 0 ? `${repeatsCount} false starts, ` : ''}${topRepeatedCrutch.length} words repeatedly used`;
+    repeatFeedback = `${repetitionPct}% repetition rate. Watch false starts and overused words.`;
   } else {
-    repeatScore = Math.max(30, 70 - (repeatsCount * 12 + (topRepeatedCrutch.length - 3) * 8));
+    repeatDeviation = Number((((repetitionPct - 2.0) / 2.0) * 70).toFixed(1));
+    repeatScore = Math.max(20, Math.round(58 - (repetitionPct - 4.0) * 6));
     repeatStatus = 'red';
-    repeatDeviation = 45 + repeatsCount * 15 + topRepeatedCrutch.length * 6;
-    repeatFeedback = `Repetitive words & stammers detected`;
+    repeatFeedback = `High repetition (${repetitionPct}%). Multiple stammers or repeated words/phrases detected.`;
   }
-
-  const topWordsList = text.repeatedWordStats.slice(0, 3).map((w) => `"${w.word}" (${w.count}x)`).join(', ');
 
   const repeatMetric: MetricEvaluation = {
     id: 'repetition',
-    name: 'Repeated words & phrases',
-    valueDisplay: `${repeatsCount} false starts • ${text.repeatedWordStats.length} repeated words`,
-    rawNumericValue: repeatsCount + text.repeatedWordStats.length,
-    targetDisplay: '0 – 1 repeats',
+    name: 'Repeated Words & Phrases',
+    valueDisplay: `${repetitionPct}%`,
+    rawNumericValue: repetitionPct,
+    targetDisplay: '0 – 2%',
     status: repeatStatus,
     score: repeatScore,
     deviationPercent: repeatDeviation,
     feedbackLabel: repeatFeedback,
-    shortSummary: topWordsList ? `Frequently used: ${topWordsList}` : 'Clean phrasing with minimal repetition',
-    details: repeatsCount === 0 && text.repeatedWordStats.length === 0
-      ? 'Clean verbal continuity with no false starts or overused crutch words.'
-      : `Identified ${repeatsCount} immediate repetitions${text.repetitionList.length > 0 ? ` (${text.repetitionList.slice(0, 2).join(', ')})` : ''} and ${text.repeatedWordStats.length} repeatedly used words${topWordsList ? ` including ${topWordsList}` : ''}. Click "Inspect Repeated Words" to see every occurrence.`,
+    shortSummary: `${repeatedWordsUniqueCount} words • ${repeatedPhrasesCount} phrases • ${falseStartsCount} false starts`,
+    details: `Non-intentional repetition accounts for ${repetitionPct}% of spoken words (${repeatedWordsUniqueCount} repeated words, ${repeatedPhrasesCount} repeated phrases, ${falseStartsCount} false starts).${
+      text.intentionalRepetitionsCount > 0
+        ? ` ${text.intentionalRepetitionsCount} intentional emphasis pattern(s) excluded from penalty.`
+        : ''
+    }`,
+    subMetrics: [
+      { label: 'Repeated Words', value: `${repeatedWordsUniqueCount}` },
+      { label: 'Repeated Phrases', value: `${repeatedPhrasesCount}` },
+      { label: 'False Starts', value: `${falseStartsCount}` },
+    ],
   };
 
-  // 5. PAUSES METRIC
+  // 5. PAUSES METRIC (Natural: 0.5-2s [not penalized], Warning: 2-3s, Needs attention: frequent >3s)
   const longestPause = audio.longestPauseSeconds;
-  const longPausesCount = audio.totalLongPauses;
-  const maxAllowedPause = config.targetMaxPauseSeconds;
+  const averagePause = audio.averagePauseSeconds;
+  const longPausesOver2s = audio.totalLongPauses; // >2s
+  const longPausesOver3s = audio.longPausesOver3sCount; // >3s
+  const naturalPauses = audio.naturalPausesCount; // 0.5-2s
 
-  let pauseScore = 95;
+  let pauseScore = 96;
   let pauseStatus: MetricEvaluation['status'] = 'green';
   let pauseDeviation = 0;
-  let pauseFeedback = 'Natural pause cadence';
+  let pauseFeedback =
+    naturalPauses > 0
+      ? `${naturalPauses} natural pause${naturalPauses === 1 ? '' : 's'} (0.5–2s) supporting clear pacing.`
+      : 'Smooth pacing with no disruptive silences.';
 
-  if (longestPause <= maxAllowedPause) {
-    pauseScore = 95;
+  if (longPausesOver2s === 0) {
+    pauseScore = 96;
     pauseStatus = 'green';
     pauseDeviation = 0;
-    pauseFeedback = 'Good pacing breaks';
-  } else if (longestPause <= maxAllowedPause + 1.2) {
-    pauseDeviation = ((longestPause - maxAllowedPause) / maxAllowedPause) * 60;
-    pauseScore = Math.max(65, Math.round(85 - pauseDeviation * 0.4));
-    pauseStatus = 'amber';
-    pauseFeedback = `Longest pause: ${longestPause}s`;
-  } else {
-    pauseDeviation = ((longestPause - maxAllowedPause) / maxAllowedPause) * 100;
-    pauseScore = Math.max(25, Math.round(65 - pauseDeviation * 0.35));
+  } else if (longPausesOver3s >= 2 || (longPausesOver3s === 1 && longestPause > 4.2)) {
+    pauseDeviation = Number((35 + longPausesOver3s * 22 + (longestPause - 3) * 10).toFixed(1));
+    pauseScore = Math.max(25, Math.round(62 - longPausesOver3s * 10 - (longestPause - 3) * 6));
     pauseStatus = 'red';
-    pauseFeedback = `Awkward silence: ${longestPause}s`;
+    pauseFeedback = `Frequent or extended pauses over 3s detected (longest: ${longestPause}s).`;
+  } else {
+    // Warning: 2-3s pauses or single mild >3s pause
+    pauseDeviation = Number((18 + longPausesOver2s * 10 + Math.max(0, longestPause - 2) * 12).toFixed(1));
+    pauseScore = Math.max(62, Math.round(84 - longPausesOver2s * 5 - Math.max(0, longestPause - 2) * 8));
+    pauseStatus = 'amber';
+    pauseFeedback = `${longPausesOver2s} pause${longPausesOver2s === 1 ? '' : 's'} over 2s (longest: ${longestPause}s). Keep transitions crisp.`;
   }
 
   const pauseMetric: MetricEvaluation = {
     id: 'pauses',
-    name: 'Pauses (>1s)',
-    valueDisplay: `${longPausesCount} (max ${longestPause}s)`,
-    rawNumericValue: longPausesCount,
-    targetDisplay: `Max < ${maxAllowedPause}s`,
+    name: 'Pauses',
+    valueDisplay: `${longPausesOver2s} long (${longestPause}s max)`,
+    rawNumericValue: longPausesOver2s,
+    targetDisplay: '0.5–2s natural',
     status: pauseStatus,
     score: pauseScore,
     deviationPercent: pauseDeviation,
     feedbackLabel: pauseFeedback,
-    shortSummary: `${longPausesCount} pauses over 1s (longest: ${longestPause}s)`,
-    details: `Identified ${longPausesCount} pauses lasting longer than 1 second. Longest pause was ${longestPause}s (target < ${maxAllowedPause}s).`,
+    shortSummary: `${longPausesOver2s} long (>2s) • avg ${averagePause}s • max ${longestPause}s`,
+    details: `Natural pauses (0.5–2s) are healthy and not penalized (${naturalPauses} detected). Long pauses (>2s): ${longPausesOver2s} (${longPausesOver3s} over 3s). Average pause: ${averagePause}s. Longest pause: ${longestPause}s.`,
+    subMetrics: [
+      { label: 'Long (>2s)', value: `${longPausesOver2s}` },
+      { label: 'Avg Pause', value: `${averagePause}s` },
+      { label: 'Longest', value: `${longestPause}s` },
+    ],
   };
 
-  // 6. VOCAL VARIATION METRIC
+  // 6. VOCAL VARIATION METRIC (Ideal: 75-100, Warning: 50-74, Needs attention: <50)
   const vocalScore = audio.vocalDynamicScore;
   let vocalStatus: MetricEvaluation['status'] = 'green';
   let vocalDeviation = 0;
-  let vocalFeedback = 'Engaging & dynamic';
+  let vocalFeedback = 'Natural pitch, loudness, and emphasis keep listeners engaged.';
 
   if (vocalScore >= 75) {
     vocalStatus = 'green';
     vocalDeviation = 0;
-    vocalFeedback = 'Expressive intonation';
-  } else if (vocalScore >= 55) {
+    vocalFeedback = 'Balanced pitch, loudness variation, and natural vocal emphasis.';
+  } else if (vocalScore >= 50) {
     vocalStatus = 'amber';
-    vocalDeviation = (75 - vocalScore) * 1.5;
-    vocalFeedback = 'Moderate inflection';
+    vocalDeviation = Number(((75 - vocalScore) * 1.4).toFixed(1));
+    vocalFeedback =
+      'Slightly even tone. Try gently emphasizing key verbs and numbers without forcing unnatural voice swings.';
   } else {
     vocalStatus = 'red';
-    vocalDeviation = (75 - vocalScore) * 2.2;
-    vocalFeedback = 'Flat or monotone tone';
+    vocalDeviation = Number(((75 - vocalScore) * 2.0).toFixed(1));
+    vocalFeedback =
+      'Delivery sounds monotone. Pause briefly before main points and lean slightly into important words naturally.';
   }
 
   const vocalMetric: MetricEvaluation = {
     id: 'vocal_variation',
-    name: 'Vocal variation',
+    name: 'Vocal Variation',
     valueDisplay: `${vocalScore}/100`,
     rawNumericValue: vocalScore,
-    targetDisplay: 'Score > 75',
+    targetDisplay: '75 – 100',
     status: vocalStatus,
     score: vocalScore,
     deviationPercent: vocalDeviation,
     feedbackLabel: vocalFeedback,
-    shortSummary: `${vocalFeedback} (${audio.pitchVariationHz}Hz pitch spread)`,
-    details: `Measured volume dynamic range and pitch modulation (~${audio.pitchVariationHz} Hz variance). Energetic speakers score above 75.`,
+    shortSummary: `Pitch ${audio.pitchVariationScore}/100 • Loudness ${audio.loudnessVariationScore}/100 • Emphasis ${audio.vocalEmphasisScore}/100`,
+    details: `Evaluated pitch spread (~${audio.pitchVariationHz} Hz, score ${audio.pitchVariationScore}/100), loudness dynamics (${audio.loudnessVariationScore}/100), and natural vocal emphasis (${audio.vocalEmphasisScore}/100). Aim for 75+ through natural emphasis on key takeaways rather than exaggerated tone shifts.`,
+    subMetrics: [
+      { label: 'Pitch', value: `${audio.pitchVariationScore}` },
+      { label: 'Loudness', value: `${audio.loudnessVariationScore}` },
+      { label: 'Emphasis', value: `${audio.vocalEmphasisScore}` },
+    ],
   };
 
   const metrics = {
@@ -283,19 +356,19 @@ export function computeSpeechScores(
     vocalVariation: vocalMetric,
   };
 
-  // Compute Overall Score (weighted average)
-  // Weights: Pace (22%), Fillers (22%), Duration (18%), Pauses (16%), Vocal (12%), Repetition (10%)
+  // Compute Overall Score dynamically from all 6 feature scores
+  // Weights: Pace (20%), Fillers (20%), Duration (18%), Pauses (16%), Vocal (14%), Repetition (12%)
   const weightedSum =
-    paceScore * 0.22 +
-    fillerScore * 0.22 +
+    paceScore * 0.2 +
+    fillerScore * 0.2 +
     durationScore * 0.18 +
     pauseScore * 0.16 +
-    vocalScore * 0.12 +
-    repeatScore * 0.10;
+    vocalScore * 0.14 +
+    repeatScore * 0.12;
 
-  const overallScore = Math.max(15, Math.min(100, Math.round(weightedSum)));
+  const overallScore = Math.max(0, Math.min(100, Math.round(weightedSum)));
 
-  // CHOOSE THE TWO METRICS FURTHEST FROM TARGETS IN CODE (strictly code-based)
+  // Pick top 2 weakest metrics in code
   const candidateList = [
     durationMetric,
     paceMetric,
@@ -303,21 +376,13 @@ export function computeSpeechScores(
     repeatMetric,
     pauseMetric,
     vocalMetric,
-  ];
-
-  // Sort by deviationPercent descending (or 100 - score descending)
-  candidateList.sort((a, b) => {
-    // Primary sort: deviationPercent
-    if (b.deviationPercent !== a.deviationPercent) {
-      return b.deviationPercent - a.deviationPercent;
-    }
-    // Secondary sort: lower score
-    return a.score - b.score;
+  ].sort((a, b) => {
+    if (a.score !== b.score) return a.score - b.score;
+    return b.deviationPercent - a.deviationPercent;
   });
 
   const weakestMetricIds: [string, string] = [candidateList[0].id, candidateList[1].id];
 
-  // Generate deterministic coaching tips for the two weakest metrics
   const defaultCoachingTips: CoachingTip[] = [
     generateDeterministicTip(candidateList[0], config),
     generateDeterministicTip(candidateList[1], config),
@@ -331,9 +396,6 @@ export function computeSpeechScores(
   };
 }
 
-/**
- * Fallback deterministic coaching tip generator (ensures zero empty state)
- */
 function generateDeterministicTip(
   metric: MetricEvaluation,
   config: TalkTypeConfig
@@ -342,65 +404,65 @@ function generateDeterministicTip(
     case 'fillers':
       return {
         metricId: 'fillers',
-        issue: 'Too many filler words',
-        tip: 'Whenever you feel an "um" or "like" coming, close your lips and take a silent breath instead.',
-        goal: `Aim for under ${Math.max(2, Math.round(config.targetFillersPerMin * 1.5))} filler words in your next run.`,
+        issue: 'Reduce filler words',
+        tip: 'Whenever you feel an "um", "uh", or "like" coming, close your lips and take a silent half-second breath instead.',
+        goal: 'Stay within 0–2 filler words per minute.',
       };
     case 'pace':
-      return metric.rawNumericValue > config.idealPaceRange[1]
+      return metric.rawNumericValue > 150
         ? {
             metricId: 'pace',
-            issue: 'Rushed speech pace',
-            tip: 'Slow down at transitions between slides or points. Insert a deliberate breath before each new thought.',
-            goal: `Aim for a steady ${config.idealPaceRange[0]}–${config.idealPaceRange[1]} WPM.`,
+            issue: 'Slow down rushing transitions',
+            tip: 'Insert a clear breath at the end of each key point so your audience has time to absorb your message.',
+            goal: 'Maintain a steady 120–150 WPM.',
           }
         : {
             metricId: 'pace',
-            issue: 'Slow delivery tempo',
-            tip: 'Keep your momentum moving forward. Connect your sentences with more fluid energy.',
-            goal: `Increase pace toward ${config.idealPaceRange[0]} WPM.`,
+            issue: 'Pick up speaking momentum',
+            tip: 'Your speaking pace is slightly slow. Connect clauses smoothly and speak as if explaining directly to an engaged peer.',
+            goal: 'Bring pace up into 120–150 WPM.',
           };
     case 'duration':
-      return metric.rawNumericValue > config.durationRange[1]
+      return metric.rawNumericValue > config.targetDurationSeconds
         ? {
             metricId: 'duration',
-            issue: 'Presentation over target time',
-            tip: 'Trim secondary examples or background points so you can focus on your key takeaway.',
-            goal: `Finish within ${formatTime(config.durationRange[1])}.`,
+            issue: 'Tighten presentation timing',
+            tip: 'Trim one secondary example so your closing takeaway lands cleanly within your time window.',
+            goal: `Finish within ±5% of ${formatTime(config.targetDurationSeconds)}.`,
           }
         : {
             metricId: 'duration',
-            issue: 'Presentation ended too early',
-            tip: 'Expand on your evidence and explain the real-world impact of your main argument.',
-            goal: `Expand to at least ${formatTime(config.durationRange[0])}.`,
+            issue: 'Flesh out key points to hit target time',
+            tip: 'Add one concrete example or briefly explain why your findings matter to reach your target duration naturally.',
+            goal: `Reach within ±5% of ${formatTime(config.targetDurationSeconds)}.`,
           };
     case 'pauses':
       return {
         metricId: 'pauses',
-        issue: 'Unplanned pauses over 2 seconds',
-        tip: 'Keep a small bulleted cue card handy so you never lose your train of thought midway through.',
-        goal: `Keep all natural pauses under ${config.targetMaxPauseSeconds}s.`,
+        issue: 'Shorten hesitant pauses over 2s',
+        tip: 'Natural 0.5–2s pauses are great—keep a brief cue card of transition phrases so pauses never stretch past 3 seconds.',
+        goal: 'Keep pauses within the natural 0.5–2s range.',
       };
     case 'repetition':
       return {
         metricId: 'repetition',
-        issue: 'Repeated words and false starts',
-        tip: 'If you stumble on a word, simply pause silently instead of repeating the word immediately.',
-        goal: 'Aim for zero immediate repeated phrases.',
+        issue: 'Reduce repeated words & false starts',
+        tip: 'If you stumble at the start of a sentence, pause silently for half a second instead of repeating the opening words.',
+        goal: 'Keep non-intentional repetition under 2% of words.',
       };
     case 'vocal_variation':
       return {
         metricId: 'vocal_variation',
-        issue: 'Monotone voice delivery',
-        tip: 'Emphasize key verbs and change your volume slightly when introducing new slides or ideas.',
-        goal: 'Push vocal variation score above 75.',
+        issue: 'Add natural vocal emphasis',
+        tip: 'Avoid artificial voice swings—simply lean slightly into key verbs and numbers while pausing briefly before your main conclusion.',
+        goal: 'Reach a Vocal Variation score of 75+.',
       };
     default:
       return {
         metricId: metric.id,
         issue: `Improve ${metric.name}`,
-        tip: 'Practice delivering this section in front of a mirror or friend.',
-        goal: `Meet the target of ${metric.targetDisplay}.`,
+        tip: 'Rehearse this section once more focusing specifically on this target.',
+        goal: `Meet target: ${metric.targetDisplay}.`,
       };
   }
 }

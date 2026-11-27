@@ -9,7 +9,7 @@ interface ProgressScreenProps {
   onPracticeAgain: () => void;
 }
 
-type MetricKey = 'overallScore' | 'pace' | 'fillers' | 'pauses';
+type MetricKey = 'overallScore' | 'pace' | 'fillers' | 'pauses' | 'vocalVariation' | 'duration';
 
 export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   attempts,
@@ -30,7 +30,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         <button
           type="button"
           onClick={onPracticeAgain}
-          className="px-6 py-3 rounded-full bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 font-semibold text-sm transition-transform active:scale-95 shadow-md"
+          className="px-6 py-3 rounded-full bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 font-semibold text-sm transition-transform active:scale-95 shadow-md cursor-pointer"
         >
           Start Practising
         </button>
@@ -77,26 +77,27 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         }
       }
 
-      // Pauses trend
-      const pauseDiff = firstAttempt.totalLongPauses - latestAttempt.totalLongPauses;
-      if (pauseDiff > 0) {
+      // Vocal variation trend
+      const vocalDiff =
+        latestAttempt.metrics.vocalVariation.score -
+        firstAttempt.metrics.vocalVariation.score;
+      if (vocalDiff !== 0) {
         trends.push({
-          label: 'Pauses',
-          positive: true,
-          text: `Long pauses reduced by ${pauseDiff} since attempt 1`,
+          label: 'Vocal Variation',
+          positive: vocalDiff > 0,
+          text: `Vocal variation ${vocalDiff > 0 ? 'up' : 'down'} ${Math.abs(vocalDiff)} pts since attempt 1`,
         });
       }
 
       // Pace trend
-      const talkConfig = TALK_TYPE_CONFIGS[latestAttempt.talkTypeId];
-      const targetPaceMid = (talkConfig.idealPaceRange[0] + talkConfig.idealPaceRange[1]) / 2;
+      const targetPaceMid = 135;
       const initialDist = Math.abs(firstAttempt.metrics.pace.rawNumericValue - targetPaceMid);
       const latestDist = Math.abs(latestAttempt.metrics.pace.rawNumericValue - targetPaceMid);
       if (latestDist < initialDist) {
         trends.push({
           label: 'Pace',
           positive: true,
-          text: `Pace closer to target range (${latestAttempt.metrics.pace.rawNumericValue} WPM)`,
+          text: `Pace closer to 120–150 WPM target (${latestAttempt.metrics.pace.rawNumericValue} WPM)`,
         });
       }
     } else {
@@ -120,26 +121,38 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
     overallScore: {
       label: 'Score (0-100)',
       unit: 'pts',
-      color: '#6366f1', // indigo-500
+      color: '#6366f1',
       getValue: (a) => a.overallScore,
     },
     pace: {
       label: 'Pace (WPM)',
       unit: 'wpm',
-      color: '#06b6d4', // cyan-500
+      color: '#06b6d4',
       getValue: (a) => a.metrics.pace.rawNumericValue,
     },
     fillers: {
       label: 'Filler Words',
       unit: 'fillers',
-      color: '#f59e0b', // amber-500
+      color: '#f97316',
       getValue: (a) => a.fillersCount,
     },
     pauses: {
-      label: 'Pauses > 1s',
+      label: 'Long Pauses (>2s)',
       unit: 'pauses',
-      color: '#ec4899', // pink-500
+      color: '#ec4899',
       getValue: (a) => a.totalLongPauses,
+    },
+    vocalVariation: {
+      label: 'Vocal Variation',
+      unit: 'pts',
+      color: '#10b981',
+      getValue: (a) => a.metrics.vocalVariation.score,
+    },
+    duration: {
+      label: 'Duration (sec)',
+      unit: 's',
+      color: '#8b5cf6',
+      getValue: (a) => Math.round(a.audioDuration),
     },
   };
 
@@ -156,7 +169,7 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
   let minY = Math.min(...values);
   let maxY = Math.max(...values);
 
-  if (selectedMetric === 'overallScore') {
+  if (selectedMetric === 'overallScore' || selectedMetric === 'vocalVariation') {
     minY = Math.min(minY, 40);
     maxY = 100;
   } else if (selectedMetric === 'fillers' || selectedMetric === 'pauses') {
@@ -164,6 +177,9 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
     maxY = Math.max(maxY + 2, 5);
   } else if (selectedMetric === 'pace') {
     minY = Math.max(80, minY - 15);
+    maxY = maxY + 15;
+  } else if (selectedMetric === 'duration') {
+    minY = Math.max(0, minY - 15);
     maxY = maxY + 15;
   }
 

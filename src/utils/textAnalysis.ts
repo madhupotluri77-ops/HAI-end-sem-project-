@@ -1,6 +1,6 @@
 import { HighlightedSpan, RepeatedWordStat } from '../types/speech';
 
-// List of target filler words and phrases
+// Target filler words and phrases
 export const FILLER_DICTIONARY = [
   'um',
   'uh',
@@ -18,6 +18,33 @@ export const FILLER_DICTIONARY = [
   'right',
 ];
 
+const FILLER_EXPLANATIONS: Record<string, { explanation: string; suggestion: string }> = {
+  um: {
+    explanation: 'Hesitation sound used while searching for the next word.',
+    suggestion: 'Close your mouth and take a silent half-second breath instead of saying "um".',
+  },
+  uh: {
+    explanation: 'Vocalized pause that interrupts sentence flow.',
+    suggestion: 'Pause silently for a beat—audiences perceive silent pauses as confidence.',
+  },
+  like: {
+    explanation: 'Conversational filler that weakens precision in formal presentations.',
+    suggestion: 'Drop "like" or replace with "for example" or "such as" when giving examples.',
+  },
+  'you know': {
+    explanation: 'Verbal check-in phrase that adds clutter without new meaning.',
+    suggestion: 'State your point directly and let the audience absorb it.',
+  },
+  actually: {
+    explanation: 'Qualifying filler word often used out of habit.',
+    suggestion: 'Remove "actually" to make your statement sound more authoritative.',
+  },
+  basically: {
+    explanation: 'Crutch word that can make complex points sound overly casual.',
+    suggestion: 'Start directly with the core takeaway instead of "basically".',
+  },
+};
+
 // Common crutch words that speakers lean on excessively
 export const CRUTCH_WORDS_MAP: Record<string, string> = {
   basically: 'Coach suggestion: Drop this word. Your point is already authoritative without it.',
@@ -34,6 +61,21 @@ export const CRUTCH_WORDS_MAP: Record<string, string> = {
   so: 'Coach suggestion: Avoid opening every new thought with "so". Pause instead.',
   right: 'Coach suggestion: Avoid checking for audience approval repeatedly.',
 };
+
+// Intentional rhetorical emphasis phrases/patterns (never penalized)
+const EMPHATIC_DOUBLING_WORDS = new Set([
+  'never',
+  'always',
+  'far',
+  'much',
+  'more',
+  'long',
+  'many',
+  'deep',
+  'hard',
+  'slow',
+  'fast',
+]);
 
 // Common functional stop words to exclude from general content word repetition
 const STOP_WORDS = new Set([
@@ -56,15 +98,26 @@ export interface TextAnalysisResult {
   fillersCount: number;
   fillersPerMinute: number;
   fillerList: { word: string; count: number }[];
-  repetitionsCount: number;
+  repetitionsCount: number; // false starts count (kept for compatibility)
   repetitionList: string[];
-  repeatedWordStats: RepeatedWordStat[]; // Detailed breakdown of repeatedly used words
+  falseStartsCount: number;
+  falseStartList: string[];
+  repeatedPhrasesCount: number;
+  repeatedPhraseList: { phrase: string; count: number }[];
+  intentionalRepetitionsCount: number;
+  repetitionPercentage: number; // % of total spoken words (excluding intentional emphasis)
+  repeatedWordStats: RepeatedWordStat[];
   highlightSpans: HighlightedSpan[];
+}
+
+function hasOverlap(spans: HighlightedSpan[], startIdx: number, endIdx: number): boolean {
+  return spans.some((span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx));
 }
 
 /**
  * Analyzes transcript strictly in code for repeatable metrics:
- * word count, WPM, fillers, immediate repetitions, repeated words breakdown, and highlight spans.
+ * word count, WPM, fillers, false starts, repeated phrases, repeated words,
+ * intentional rhetorical repetition detection, and clickable highlight spans.
  */
 export function analyzeTranscriptText(
   transcript: string,
@@ -73,17 +126,36 @@ export function analyzeTranscriptText(
   const cleanTranscript = (transcript || '').trim();
   const durationMinutes = Math.max(0.1, durationSeconds / 60);
 
-  // 1. Extract words (tokenized)
+  // 1. Extract words
   const wordsMatch = cleanTranscript.match(/\b[a-zA-Z0-9']+\b/g);
   const wordCount = wordsMatch ? wordsMatch.length : 0;
   const wordsPerMinute = Math.round(wordCount / durationMinutes);
 
   const highlightSpans: HighlightedSpan[] = [];
 
-  // 2. Identify Fillers
-  const fillerCountMap: Record<string, number> = {};
+  // 2. Detect Intentional Rhetorical Repetition (Anaphora at sentence starts & emphatic triads)
+  const sentences = cleanTranscript
+    .split(/[.!?]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-  // Sort fillers by length descending so multi-word fillers like "you know" match before "you"
+  const anaphoraOpeners = new Set<string>();
+  for (let i = 1; i < sentences.length; i++) {
+    const prevWords = sentences[i - 1].toLowerCase().match(/\b[a-z]+\b/g) || [];
+    const currWords = sentences[i].toLowerCase().match(/\b[a-z]+\b/g) || [];
+    if (prevWords.length >= 2 && currWords.length >= 2) {
+      const prevTwo = `${prevWords[0]} ${prevWords[1]}`;
+      const currTwo = `${currWords[0]} ${currWords[1]}`;
+      if (prevTwo === currTwo) {
+        anaphoraOpeners.add(currTwo);
+      }
+    }
+  }
+
+  let intentionalRepetitionsCount = anaphoraOpeners.size;
+
+  // 3. Identify Fillers (highlighted in Orange in UI)
+  const fillerCountMap: Record<string, number> = {};
   const sortedFillers = [...FILLER_DICTIONARY].sort((a, b) => b.length - a.length);
 
   sortedFillers.forEach((filler) => {
@@ -95,123 +167,204 @@ export function analyzeTranscriptText(
       const startIdx = match.index;
       const endIdx = startIdx + match[0].length;
 
-      // Ensure no overlap with already matched spans
-      const overlaps = highlightSpans.some(
-        (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
-      );
-
-      if (!overlaps) {
+      if (!hasOverlap(highlightSpans, startIdx, endIdx)) {
+        const key = filler.toLowerCase();
+        const info = FILLER_EXPLANATIONS[key];
         highlightSpans.push({
           startIdx,
           endIdx,
           type: 'filler',
           text: match[0],
-          suggestion: `Filler sound/word: "${match[0]}"`,
+          explanation:
+            info?.explanation ||
+            `Filler word/phrase ("${match[0]}") that adds verbal clutter without advancing your point.`,
+          suggestion:
+            info?.suggestion ||
+            `Replace "${match[0]}" with a silent 0.5–1 second pause to sound more composed.`,
         });
 
-        const key = filler.toLowerCase();
         fillerCountMap[key] = (fillerCountMap[key] || 0) + 1;
       }
     }
   });
 
-  // 3. Identify Immediately Repeated Words or Phrases
-  const repetitionOccurrences: string[] = [];
+  // 4. Identify False Starts (immediate stammers / self-corrections -> highlighted in Yellow)
+  const falseStartList: string[] = [];
+  let falseStartWordTokens = 0;
 
-  // 3a. Single repeated word: \b(\w+)\s+\1\b
-  const singleRepeatRegex = /\b([a-zA-Z]{1,20})\s+([a-zA-Z]{1,20})\b/gi;
+  // 4a. Hyphenated word stammers like "th-that" or "w-we"
+  const hyphenStammerRegex = /\b([a-zA-Z]{1,3})-[a-zA-Z]{2,20}\b/g;
+  let hyphenMatch: RegExpExecArray | null;
+  while ((hyphenMatch = hyphenStammerRegex.exec(cleanTranscript)) !== null) {
+    const startIdx = hyphenMatch.index;
+    const endIdx = startIdx + hyphenMatch[0].length;
+    if (!hasOverlap(highlightSpans, startIdx, endIdx)) {
+      highlightSpans.push({
+        startIdx,
+        endIdx,
+        type: 'false_start',
+        text: hyphenMatch[0],
+        explanation: `False start / vocal stammer on "${hyphenMatch[0]}".`,
+        suggestion: 'Slow down slightly at the start of the phrase and take a steady breath.',
+      });
+      falseStartList.push(`"${hyphenMatch[0]}"`);
+      falseStartWordTokens += 1;
+    }
+  }
+
+  // 4b. Immediate single-word false start: "and and", "the, the", "I— I"
+  const singleRepeatRegex = /\b([a-zA-Z]{1,20})(?:[,\u2014—-]*\s+)([a-zA-Z]{1,20})\b/gi;
   let singleMatch: RegExpExecArray | null;
-
   while ((singleMatch = singleRepeatRegex.exec(cleanTranscript)) !== null) {
     const firstWord = singleMatch[1].toLowerCase();
     const secondWord = singleMatch[2].toLowerCase();
 
     if (firstWord === secondWord && firstWord.length > 0) {
+      // Do not penalize intentional emphatic doubling like "very, very" or "never, never"
+      if (EMPHATIC_DOUBLING_WORDS.has(firstWord) && singleMatch[0].includes(',')) {
+        intentionalRepetitionsCount += 1;
+        continue;
+      }
+
       const startIdx = singleMatch.index;
       const endIdx = startIdx + singleMatch[0].length;
 
-      const alreadyCovered = highlightSpans.some(
-        (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
-      );
-
-      if (!alreadyCovered) {
+      if (!hasOverlap(highlightSpans, startIdx, endIdx)) {
         highlightSpans.push({
           startIdx,
           endIdx,
-          type: 'repetition',
+          type: 'false_start',
           text: singleMatch[0],
-          suggestion: `Immediate repetition: "${singleMatch[0]}"`,
+          explanation: `False start: immediate word repetition ("${singleMatch[0]}").`,
+          suggestion:
+            'If you stumble on a word, pause silently for half a second instead of repeating it.',
         });
-        repetitionOccurrences.push(`"${firstWord} ${secondWord}"`);
+        falseStartList.push(`"${singleMatch[0]}"`);
+        falseStartWordTokens += 1;
       }
     }
   }
 
-  // 3b. 2-word phrase repetition: \b(\w+\s+\w+)\s+\1\b
-  const phraseRepeatRegex = /\b([a-zA-Z]+\s+[a-zA-Z]+)\s+([a-zA-Z]+\s+[a-zA-Z]+)\b/gi;
-  let phraseMatch: RegExpExecArray | null;
-
-  while ((phraseMatch = phraseRepeatRegex.exec(cleanTranscript)) !== null) {
-    const phrase1 = phraseMatch[1].toLowerCase().replace(/\s+/g, ' ');
-    const phrase2 = phraseMatch[2].toLowerCase().replace(/\s+/g, ' ');
+  // 4c. Immediate 2-word false start: "we had, we had", "I think I think"
+  const immediatePhraseRegex = /\b([a-zA-Z]+\s+[a-zA-Z]+)(?:[,\u2014—-]*\s+)([a-zA-Z]+\s+[a-zA-Z]+)\b/gi;
+  let immPhraseMatch: RegExpExecArray | null;
+  while ((immPhraseMatch = immediatePhraseRegex.exec(cleanTranscript)) !== null) {
+    const phrase1 = immPhraseMatch[1].toLowerCase().replace(/\s+/g, ' ');
+    const phrase2 = immPhraseMatch[2].toLowerCase().replace(/\s+/g, ' ');
 
     if (phrase1 === phrase2) {
-      const startIdx = phraseMatch.index;
-      const endIdx = startIdx + phraseMatch[0].length;
+      const startIdx = immPhraseMatch.index;
+      const endIdx = startIdx + immPhraseMatch[0].length;
 
-      const alreadyCovered = highlightSpans.some(
-        (span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx)
-      );
-
-      if (!alreadyCovered) {
+      if (!hasOverlap(highlightSpans, startIdx, endIdx)) {
         highlightSpans.push({
           startIdx,
           endIdx,
-          type: 'repetition',
-          text: phraseMatch[0],
-          suggestion: `Repeated phrase: "${phraseMatch[0]}"`,
+          type: 'false_start',
+          text: immPhraseMatch[0],
+          explanation: `False start: repeated phrase while restarting a thought ("${immPhraseMatch[0]}").`,
+          suggestion:
+            'Finish your breath before starting the sentence so the full clause comes out cleanly.',
         });
-        repetitionOccurrences.push(`"${phraseMatch[0]}"`);
+        falseStartList.push(`"${immPhraseMatch[0]}"`);
+        falseStartWordTokens += 2;
       }
     }
   }
 
-  // 4. Detailed Repeated Words Inspector (Frequency of words used repeatedly throughout the speech)
+  // 5. Identify Repeated Phrases across the presentation (2-3 word phrases used >= 2 times, excluding anaphora)
+  const tokenPositions: { word: string; raw: string; startIdx: number; endIdx: number }[] = [];
+  const tokenRegex = /\b[a-zA-Z']{2,30}\b/g;
+  let tok: RegExpExecArray | null;
+  while ((tok = tokenRegex.exec(cleanTranscript)) !== null) {
+    tokenPositions.push({
+      word: tok[0].toLowerCase(),
+      raw: tok[0],
+      startIdx: tok.index,
+      endIdx: tok.index + tok[0].length,
+    });
+  }
+
+  const phraseMap: Record<
+    string,
+    { count: number; occurrences: { startIdx: number; endIdx: number; text: string }[] }
+  > = {};
+
+  for (let i = 0; i < tokenPositions.length - 1; i++) {
+    const w1 = tokenPositions[i];
+    const w2 = tokenPositions[i + 1];
+    // Must be adjacent (no sentence break between them)
+    const between = cleanTranscript.slice(w1.endIdx, w2.startIdx);
+    if (/[.!?]/.test(between)) continue;
+
+    // Require at least one non-stop content word or crutch phrase
+    if (STOP_WORDS.has(w1.word) && STOP_WORDS.has(w2.word)) continue;
+
+    const bigram = `${w1.word} ${w2.word}`;
+    if (anaphoraOpeners.has(bigram)) continue; // intentional emphasis, do not penalize
+
+    if (!phraseMap[bigram]) {
+      phraseMap[bigram] = { count: 0, occurrences: [] };
+    }
+    phraseMap[bigram].count += 1;
+    phraseMap[bigram].occurrences.push({
+      startIdx: w1.startIdx,
+      endIdx: w2.endIdx,
+      text: cleanTranscript.slice(w1.startIdx, w2.endIdx),
+    });
+  }
+
+  const repeatedPhraseList = Object.entries(phraseMap)
+    .filter(([, data]) => data.count >= 2)
+    .map(([phrase, data]) => ({ phrase, count: data.count, occurrences: data.occurrences }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+
+  // Highlight repeated phrases (>= 3 uses, or >= 2 uses if not an intentional theme) in Red
+  let repeatedPhrasePenaltyTokens = 0;
+  repeatedPhraseList.forEach((p) => {
+    if (p.count >= 3) {
+      repeatedPhrasePenaltyTokens += (p.count - 1) * 2;
+    }
+    p.occurrences.forEach((occ, idx) => {
+      // Highlight subsequent occurrences so the user sees where the phrase repeats
+      if (idx > 0 && !hasOverlap(highlightSpans, occ.startIdx, occ.endIdx)) {
+        highlightSpans.push({
+          startIdx: occ.startIdx,
+          endIdx: occ.endIdx,
+          type: 'repetition',
+          text: occ.text,
+          explanation: `Repeated phrase: "${p.phrase}" was used ${p.count} times in your presentation.`,
+          suggestion: `Vary your phrasing or use a concise synonym instead of repeating "${p.phrase}".`,
+        });
+      }
+    });
+  });
+
+  // 6. Detailed Repeated Words Breakdown (Crutch words & overused content words)
   const wordFrequencyMap: Record<
     string,
     { count: number; occurrences: { startIdx: number; endIdx: number }[] }
   > = {};
 
-  const wordRegex = /\b[a-zA-Z]{2,30}\b/g;
-  let tokenMatch: RegExpExecArray | null;
+  tokenPositions.forEach((t) => {
+    const isCrutch = t.word in CRUTCH_WORDS_MAP;
+    const isStopWord = STOP_WORDS.has(t.word);
 
-  while ((tokenMatch = wordRegex.exec(cleanTranscript)) !== null) {
-    const rawWord = tokenMatch[0];
-    const lowerWord = rawWord.toLowerCase();
-
-    // Check if it's a crutch word or a content word repeated
-    const isCrutch = lowerWord in CRUTCH_WORDS_MAP;
-    const isStopWord = STOP_WORDS.has(lowerWord);
-
-    // We include all crutch words, and any non-stop content words
     if (isCrutch || !isStopWord) {
-      if (!wordFrequencyMap[lowerWord]) {
-        wordFrequencyMap[lowerWord] = { count: 0, occurrences: [] };
+      if (!wordFrequencyMap[t.word]) {
+        wordFrequencyMap[t.word] = { count: 0, occurrences: [] };
       }
-      wordFrequencyMap[lowerWord].count += 1;
-      wordFrequencyMap[lowerWord].occurrences.push({
-        startIdx: tokenMatch.index,
-        endIdx: tokenMatch.index + rawWord.length,
+      wordFrequencyMap[t.word].count += 1;
+      wordFrequencyMap[t.word].occurrences.push({
+        startIdx: t.startIdx,
+        endIdx: t.endIdx,
       });
     }
-  }
+  });
 
-  // Filter words that are used >= 2 times
   const repeatedWordStats: RepeatedWordStat[] = Object.entries(wordFrequencyMap)
-    .filter(([word, data]) => {
-      // Include if crutch word and count >= 2, or regular word and count >= 2
-      return data.count >= 2;
-    })
+    .filter(([, data]) => data.count >= 2)
     .map(([word, data]) => {
       const isCrutch = word in CRUTCH_WORDS_MAP;
       let suggestion = CRUTCH_WORDS_MAP[word];
@@ -235,7 +388,6 @@ export function analyzeTranscriptText(
         coachingSuggestion: suggestion,
       };
     })
-    // Sort descending by count, with crutch words prioritized
     .sort((a, b) => {
       if (a.isCrutchWord !== b.isCrutchWord) {
         return a.isCrutchWord ? -1 : 1;
@@ -243,7 +395,35 @@ export function analyzeTranscriptText(
       return b.count - a.count;
     });
 
-  // Sort highlight spans in ascending order of startIdx
+  // Highlight overused repeated words (crutch words >= 2 or general words >= 3) in Red if not already highlighted
+  let repeatedWordPenaltyTokens = 0;
+  repeatedWordStats.forEach((stat) => {
+    const isOverused = stat.isCrutchWord ? stat.count >= 2 : stat.count >= 3;
+    if (isOverused) {
+      // Extra uses beyond a natural 2 occurrences (or 1 for crutch words)
+      const baseline = stat.isCrutchWord ? 1 : 2;
+      repeatedWordPenaltyTokens += Math.max(0, stat.count - baseline);
+
+      stat.occurrences.forEach((occ, idx) => {
+        if (idx >= baseline && !hasOverlap(highlightSpans, occ.startIdx, occ.endIdx)) {
+          highlightSpans.push({
+            startIdx: occ.startIdx,
+            endIdx: occ.endIdx,
+            type: 'repetition',
+            text: cleanTranscript.slice(occ.startIdx, occ.endIdx),
+            explanation: stat.isCrutchWord
+              ? `Overused crutch word: "${stat.word}" appears ${stat.count} times (${stat.percentageOfSpeech}% of words).`
+              : `Repeated word: "${stat.word}" appears ${stat.count} times (${stat.percentageOfSpeech}% of your presentation).`,
+            suggestion:
+              stat.coachingSuggestion ||
+              `Try substituting a synonym for "${stat.word}" to keep your language fresh.`,
+          });
+        }
+      });
+    }
+  });
+
+  // Sort highlight spans ascending
   highlightSpans.sort((a, b) => a.startIdx - b.startIdx);
 
   const fillersCount = Object.values(fillerCountMap).reduce((a, b) => a + b, 0);
@@ -253,7 +433,16 @@ export function analyzeTranscriptText(
     .map(([word, count]) => ({ word, count }))
     .sort((a, b) => b.count - a.count);
 
-  const repetitionsCount = repetitionOccurrences.length;
+  const falseStartsCount = falseStartList.length;
+  const totalNonIntentionalRepeatedTokens =
+    falseStartWordTokens + repeatedWordPenaltyTokens + Math.round(repeatedPhrasePenaltyTokens * 0.5);
+
+  const repetitionPercentage =
+    wordCount > 0
+      ? Number(
+          Math.min(100, (totalNonIntentionalRepeatedTokens / wordCount) * 100).toFixed(1)
+        )
+      : 0;
 
   return {
     wordCount,
@@ -261,8 +450,14 @@ export function analyzeTranscriptText(
     fillersCount,
     fillersPerMinute,
     fillerList,
-    repetitionsCount,
-    repetitionList: Array.from(new Set(repetitionOccurrences)),
+    repetitionsCount: falseStartsCount,
+    repetitionList: Array.from(new Set(falseStartList)),
+    falseStartsCount,
+    falseStartList: Array.from(new Set(falseStartList)),
+    repeatedPhrasesCount: repeatedPhraseList.length,
+    repeatedPhraseList: repeatedPhraseList.map(({ phrase, count }) => ({ phrase, count })),
+    intentionalRepetitionsCount,
+    repetitionPercentage,
     repeatedWordStats,
     highlightSpans,
   };

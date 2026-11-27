@@ -6,28 +6,35 @@ export interface TalkTypeConfig {
   badge: string;
   tagline: string;
   description: string;
-  targetDurationSeconds: number; // e.g. 120s
-  durationRange: [number, number]; // [minSec, maxSec] e.g. [105, 135]
-  idealPaceRange: [number, number]; // [minWpm, maxWpm] e.g. [120, 160]
-  targetFillersPerMin: number; // max acceptable fillers per minute, e.g. 2.0
-  targetRepeatsPerMin: number; // max acceptable repeats per minute, e.g. 0.8
-  targetMaxPauseSeconds: number; // max acceptable single pause duration, e.g. 2.5s
-  idealPausesRange: [number, number]; // expected natural pauses > 1s per speech
-  expectedVocalDynamicMin: number; // minimum dynamic range % (e.g. 35)
+  targetDurationSeconds: number; // e.g. 120s (user-configurable)
+  durationRange: [number, number]; // ±5% ideal window [minSec, maxSec]
+  idealPaceRange: [number, number]; // [minWpm, maxWpm] e.g. [120, 150]
+  targetFillersPerMin: number; // max ideal fillers per minute, e.g. 2.0
+  targetRepeatsPerMin: number; // max acceptable repeats per minute
+  targetMaxPauseSeconds: number; // max natural pause duration, e.g. 2.0s
+  idealPausesRange: [number, number]; // expected natural pauses per speech
+  expectedVocalDynamicMin: number; // minimum ideal vocal variation score (75)
 }
 
 export interface PauseEvent {
   start: number; // start time in seconds
   end: number; // end time in seconds
   duration: number; // duration in seconds
+  category?: 'natural' | 'warning' | 'long'; // 0.5-2s natural, 2-3s warning, >3s long
 }
 
 export interface HighlightedSpan {
   startIdx: number; // character start index in transcript
   endIdx: number; // character end index in transcript
-  type: 'filler' | 'repetition';
+  type: 'filler' | 'repetition' | 'false_start';
   text: string;
   suggestion?: string;
+  explanation?: string;
+}
+
+export interface MetricSubDetail {
+  label: string;
+  value: string;
 }
 
 export interface MetricEvaluation {
@@ -36,12 +43,13 @@ export interface MetricEvaluation {
   valueDisplay: string;
   rawNumericValue: number;
   targetDisplay: string;
-  status: 'green' | 'amber' | 'red'; // Color coded
+  status: 'green' | 'amber' | 'red'; // green = On Target, amber = Needs Adjustment, red = Needs Attention
   score: number; // 0 - 100
-  deviationPercent: number; // distance from ideal (used to pick top 2 in code)
+  deviationPercent: number; // distance from ideal (used to pick weakest areas in code)
   feedbackLabel: string;
   shortSummary: string;
   details: string;
+  subMetrics?: MetricSubDetail[];
 }
 
 export interface CoachingTip {
@@ -55,9 +63,33 @@ export interface RepeatedWordStat {
   word: string;
   count: number;
   percentageOfSpeech: number; // e.g. 3.2%
-  isCrutchWord: boolean; // e.g. "basically", "actually", "like", "stuff", "very", "really", "so", "just"
+  isCrutchWord: boolean;
   occurrences: { startIdx: number; endIdx: number }[];
   coachingSuggestion?: string;
+}
+
+export interface UnclearWordItem {
+  word: string;
+  reason: string;
+  suggestion: string;
+}
+
+export interface ClarityAnalysis {
+  available: boolean;
+  unavailableReason?: string;
+  score?: number; // 0 - 100
+  intelligibilityLabel?: 'Clear' | 'Mostly Clear' | 'Needs Clarity';
+  summary?: string;
+  unclearWords: UnclearWordItem[];
+  suggestions: string[];
+}
+
+export interface PersonalizedFeedback {
+  available: boolean;
+  unavailableReason?: string;
+  strongestAreas: { area: string; detail: string }[];
+  weakestAreas: { area: string; detail: string }[];
+  suggestions: { title: string; action: string; impact: string }[];
 }
 
 export interface SpeechAttempt {
@@ -65,7 +97,8 @@ export interface SpeechAttempt {
   attemptNumber: number;
   timestamp: number;
   talkTypeId: TalkTypeId;
-  audioUrl?: string; // object URL or data URL for playback
+  targetDurationSeconds?: number;
+  audioUrl?: string;
   audioDuration: number; // seconds
   transcript: string;
   wordCount: number;
@@ -78,20 +111,35 @@ export interface SpeechAttempt {
     vocalVariation: MetricEvaluation;
   };
   overallScore: number; // 0 - 100
-  weakestMetricIds: [string, string]; // Chosen strictly in code
-  topCoachingTips: CoachingTip[]; // 2 actionable cards
+  weakestMetricIds: [string, string];
+  topCoachingTips: CoachingTip[];
   pauses: PauseEvent[];
   longestPauseSeconds: number;
-  totalLongPauses: number;
+  totalLongPauses: number; // pauses > 2.0s (or >1s legacy)
+  averagePauseSeconds?: number;
+  naturalPausesCount?: number; // 0.5 - 2.0s
+  warningPausesCount?: number; // 2.0 - 3.0s
+  longPausesOver3sCount?: number; // > 3.0s
   fillersCount: number;
   fillersPerMinute: number;
   fillerList: { word: string; count: number }[];
-  repetitionsCount: number;
+  repetitionsCount: number; // false starts count (kept for backward compatibility)
   repetitionList: string[];
-  repeatedWordStats: RepeatedWordStat[]; // Complete breakdown of all words repeatedly used
+  falseStartsCount?: number;
+  falseStartList?: string[];
+  repeatedPhrasesCount?: number;
+  repeatedPhraseList?: { phrase: string; count: number }[];
+  intentionalRepetitionsCount?: number;
+  repetitionPercentage?: number; // % of total spoken words (excluding intentional emphasis)
+  repeatedWordStats: RepeatedWordStat[];
   vocalDynamicScore: number; // 0 - 100
-  pitchVariationHz: number; // std dev in Hz
-  waveformPeaks: number[]; // normalized peaks 0-1 for waveform visualizer
+  pitchVariationHz: number;
+  pitchVariationScore?: number;
+  loudnessVariationScore?: number;
+  vocalEmphasisScore?: number;
+  waveformPeaks: number[];
   highlightSpans: HighlightedSpan[];
+  clarityAnalysis?: ClarityAnalysis;
+  personalizedFeedback?: PersonalizedFeedback;
   isDemo?: boolean;
 }

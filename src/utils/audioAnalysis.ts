@@ -4,15 +4,28 @@ export interface AudioAnalysisResult {
   durationSeconds: number;
   pauses: PauseEvent[];
   longestPauseSeconds: number;
-  totalLongPauses: number;
+  totalLongPauses: number; // pauses > 2.0s
+  averagePauseSeconds: number;
+  naturalPausesCount: number; // 0.5 - 2.0s
+  warningPausesCount: number; // 2.0 - 3.0s
+  longPausesOver3sCount: number; // > 3.0s
   vocalDynamicScore: number; // 0 - 100
   volumeStdDev: number;
   pitchVariationHz: number;
+  pitchVariationScore: number;
+  loudnessVariationScore: number;
+  vocalEmphasisScore: number;
   waveformPeaks: number[];
 }
 
+function classifyPause(duration: number): PauseEvent['category'] {
+  if (duration > 3.0) return 'long';
+  if (duration > 2.0) return 'warning';
+  return 'natural';
+}
+
 /**
- * Decodes audio blob/file and computes audio metrics (pauses, vocal variation, waveform)
+ * Decodes audio blob/file and computes audio metrics (pauses >= 0.5s, vocal variation, emphasis, waveform)
  */
 export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult> {
   const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
@@ -20,15 +33,14 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
 
   try {
     const arrayBuffer = await blob.arrayBuffer();
-    // decodeAudioData consumes the buffer; make a copy if needed
     const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
 
     const durationSeconds = audioBuffer.duration;
-    const channelData = audioBuffer.getChannelData(0); // primary channel
+    const channelData = audioBuffer.getChannelData(0);
     const sampleRate = audioBuffer.sampleRate;
 
     // 1. Compute frame-by-frame RMS (50ms frames)
-    const frameSize = Math.floor(sampleRate * 0.05); // 50ms
+    const frameSize = Math.floor(sampleRate * 0.05);
     const totalFrames = Math.floor(channelData.length / frameSize);
     const rmsValues: number[] = new Array(totalFrames);
 
@@ -51,11 +63,11 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
 
     const avgRms = sumRms / (totalFrames || 1);
 
-    // Adaptive silence threshold: ambient noise is typically lower than 15% of average speech
+    // Adaptive silence threshold: ambient noise is typically lower than ~18% of average speech
     const silenceThreshold = Math.max(0.012, avgRms * 0.18);
 
-    // 2. Detect pauses longer than 1.0 second
-    const minSilenceFrames = Math.ceil(1.0 / 0.05); // 20 frames for 1.0 second
+    // 2. Detect pauses >= 0.5 seconds (natural: 0.5-2s, warning: 2-3s, long: >3s)
+    const minSilenceFrames = Math.ceil(0.5 / 0.05); // 10 frames for 0.5s
     const pauses: PauseEvent[] = [];
 
     let inSilence = false;
@@ -74,54 +86,70 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
           const startSec = Number((silenceStartFrame * 0.05).toFixed(2));
           const endSec = Number((i * 0.05).toFixed(2));
           const duration = Number((endSec - startSec).toFixed(2));
-          pauses.push({
-            start: startSec,
-            end: endSec,
-            duration,
-          });
+          // Ignore tiny leading silence right at t=0
+          if (startSec > 0.2) {
+            pauses.push({
+              start: startSec,
+              end: endSec,
+              duration,
+              category: classifyPause(duration),
+            });
+          }
         }
       }
     }
 
-    // Trailing silence check
-    if (inSilence) {
-      const silenceFrames = totalFrames - silenceStartFrame;
-      if (silenceFrames >= minSilenceFrames) {
-        const startSec = Number((silenceStartFrame * 0.05).toFixed(2));
-        const endSec = Number((totalFrames * 0.05).toFixed(2));
-        pauses.push({
-          start: startSec,
-          end: endSec,
-          duration: Number((endSec - startSec).toFixed(2)),
-        });
-      }
-    }
+    // Trailing silence (only count if speech already happened and silence isn't just end-of-recording tail > 0.5s after stopping)
+    // Skip trailing silence at very end of clip unless inside speech, to avoid penalizing hitting Stop slightly late
+
+    const naturalPausesCount = pauses.filter((p) => p.duration >= 0.5 && p.duration <= 2.0).length;
+    const warningPausesCount = pauses.filter((p) => p.duration > 2.0 && p.duration <= 3.0).length;
+    const longPausesOver3sCount = pauses.filter((p) => p.duration > 3.0).length;
+    const totalLongPauses = warningPausesCount + longPausesOver3sCount;
 
     const longestPauseSeconds = pauses.reduce((max, p) => Math.max(max, p.duration), 0);
-    const totalLongPauses = pauses.length;
+    const averagePauseSeconds =
+      pauses.length > 0
+        ? Number((pauses.reduce((acc, p) => acc + p.duration, 0) / pauses.length).toFixed(2))
+        : 0;
 
-    // 3. Compute Vocal Volume Variation
-    // Look at speech frames (non-silent) to evaluate dynamic range
+    // 3. Compute Loudness Variation & Vocal Emphasis
     const speechRms = rmsValues.filter((r) => r >= silenceThreshold);
     let volumeStdDev = 0;
-    let vocalDynamicScore = 50;
+    let loudnessVariationScore = 50;
+    let vocalEmphasisScore = 50;
 
     if (speechRms.length > 5) {
       const speechAvg = speechRms.reduce((a, b) => a + b, 0) / speechRms.length;
-      const variance = speechRms.reduce((acc, val) => acc + Math.pow(val - speechAvg, 2), 0) / speechRms.length;
+      const variance =
+        speechRms.reduce((acc, val) => acc + Math.pow(val - speechAvg, 2), 0) / speechRms.length;
       volumeStdDev = Math.sqrt(variance);
 
       // Coefficient of variation: stdDev / mean
       const cov = speechAvg > 0 ? volumeStdDev / speechAvg : 0;
-      // Typical lively speech has CoV between 0.35 and 0.70. Monotone is < 0.22.
       if (cov < 0.2) {
-        vocalDynamicScore = Math.max(25, Math.round(cov * 200));
-      } else if (cov > 0.8) {
-        // overly erratic
-        vocalDynamicScore = Math.max(50, Math.round(100 - (cov - 0.8) * 60));
+        loudnessVariationScore = Math.max(25, Math.round(cov * 220));
+      } else if (cov > 0.85) {
+        loudnessVariationScore = Math.max(55, Math.round(100 - (cov - 0.85) * 60));
       } else {
-        // optimal range
-        vocalDynamicScore = Math.min(95, Math.round(55 + ((cov - 0.2) / 0.6) * 40));
+        loudnessVariationScore = Math.min(98, Math.round(58 + ((cov - 0.2) / 0.65) * 40));
+      }
+
+      // Vocal Emphasis: proportion of active speech frames carrying natural stress/emphasis (1.35x - 2.4x mean)
+      const emphasizedFrames = speechRms.filter(
+        (r) => r >= speechAvg * 1.35 && r <= speechAvg * 2.8
+      ).length;
+      const emphasisRatio = emphasizedFrames / speechRms.length;
+      // Ideal natural emphasis occurs on ~12% - 28% of voiced frames
+      if (emphasisRatio < 0.05) {
+        vocalEmphasisScore = Math.max(30, Math.round(30 + (emphasisRatio / 0.05) * 35));
+      } else if (emphasisRatio <= 0.30) {
+        vocalEmphasisScore = Math.min(
+          98,
+          Math.round(65 + ((emphasisRatio - 0.05) / 0.25) * 33)
+        );
+      } else {
+        vocalEmphasisScore = Math.max(60, Math.round(95 - (emphasisRatio - 0.30) * 60));
       }
     }
 
@@ -131,18 +159,15 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
     const maxPeriod = Math.floor(sampleRate / 80); // 80 Hz
     const pitchWindow = Math.min(2048, Math.floor(sampleRate * 0.04));
 
-    // Sample every ~150ms during active speech
     const pitchStep = Math.floor(sampleRate * 0.15);
     for (let offset = 0; offset < channelData.length - pitchWindow; offset += pitchStep) {
-      // Check RMS of this small slice
       let localSum = 0;
       for (let k = 0; k < pitchWindow; k++) {
         localSum += channelData[offset + k] * channelData[offset + k];
       }
       const localRms = Math.sqrt(localSum / pitchWindow);
-      if (localRms < silenceThreshold * 1.5) continue; // skip silence
+      if (localRms < silenceThreshold * 1.5) continue;
 
-      // Autocorrelation
       let bestCorrelation = -1;
       let bestPeriod = -1;
 
@@ -165,26 +190,41 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
       }
     }
 
-    let pitchVariationHz = 35; // reasonable default
+    let pitchVariationHz = 32;
     if (pitchSamples.length >= 4) {
       const pitchMean = pitchSamples.reduce((a, b) => a + b, 0) / pitchSamples.length;
-      const pitchVar = pitchSamples.reduce((acc, f) => acc + Math.pow(f - pitchMean, 2), 0) / pitchSamples.length;
+      const pitchVar =
+        pitchSamples.reduce((acc, f) => acc + Math.pow(f - pitchMean, 2), 0) / pitchSamples.length;
       pitchVariationHz = Math.round(Math.sqrt(pitchVar));
     }
 
-    // Adjust vocalDynamicScore taking pitch variation into account
-    if (pitchVariationHz < 18) {
-      // flat pitch
-      vocalDynamicScore = Math.max(30, vocalDynamicScore - 15);
-    } else if (pitchVariationHz >= 28 && pitchVariationHz <= 65) {
-      // lively intonation
-      vocalDynamicScore = Math.min(98, vocalDynamicScore + 8);
+    let pitchVariationScore = 70;
+    if (pitchVariationHz < 16) {
+      pitchVariationScore = Math.max(25, Math.round(25 + (pitchVariationHz / 16) * 35));
+    } else if (pitchVariationHz <= 65) {
+      pitchVariationScore = Math.min(
+        98,
+        Math.round(60 + ((pitchVariationHz - 16) / 49) * 38)
+      );
+    } else {
+      pitchVariationScore = Math.max(65, Math.round(98 - (pitchVariationHz - 65) * 0.5));
     }
+
+    // Composite Vocal Variation score (0-100)
+    const vocalDynamicScore = Math.max(
+      20,
+      Math.min(
+        100,
+        Math.round(
+          pitchVariationScore * 0.4 + loudnessVariationScore * 0.35 + vocalEmphasisScore * 0.25
+        )
+      )
+    );
 
     // 5. Generate 140 waveform peaks for visualizer
     const targetPeakCount = 140;
     const waveformPeaks: number[] = [];
-    const peakChunkSize = Math.floor(channelData.length / targetPeakCount);
+    const peakChunkSize = Math.max(1, Math.floor(channelData.length / targetPeakCount));
 
     for (let i = 0; i < targetPeakCount; i++) {
       let maxVal = 0;
@@ -194,8 +234,10 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
         const absVal = Math.abs(channelData[j]);
         if (absVal > maxVal) maxVal = absVal;
       }
-      // Normalize with baseline
-      const normalized = Math.min(1.0, Math.max(0.08, maxRms > 0 ? maxVal / (maxRms * 1.4) : 0.1));
+      const normalized = Math.min(
+        1.0,
+        Math.max(0.08, maxRms > 0 ? maxVal / (maxRms * 1.4) : 0.1)
+      );
       waveformPeaks.push(Number(normalized.toFixed(3)));
     }
 
@@ -204,9 +246,16 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
       pauses,
       longestPauseSeconds,
       totalLongPauses,
+      averagePauseSeconds,
+      naturalPausesCount,
+      warningPausesCount,
+      longPausesOver3sCount,
       vocalDynamicScore,
       volumeStdDev,
       pitchVariationHz,
+      pitchVariationScore,
+      loudnessVariationScore,
+      vocalEmphasisScore,
       waveformPeaks,
     };
   } finally {

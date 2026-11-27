@@ -10,13 +10,13 @@ export const TALK_TYPE_CONFIGS: Record<TalkTypeId, TalkTypeConfig> = {
     tagline: 'High impact & crisp delivery',
     description: 'Ideal for project showcases, startup demos, and quick student introductions.',
     targetDurationSeconds: 120, // 2:00
-    durationRange: [110, 130], // 1:50 to 2:10
-    idealPaceRange: [130, 160], // energetic conversational pace
-    targetFillersPerMin: 2.0, // max 4 fillers total
+    durationRange: [114, 126], // ±5% ideal window
+    idealPaceRange: [120, 150],
+    targetFillersPerMin: 2.0,
     targetRepeatsPerMin: 0.8,
-    targetMaxPauseSeconds: 2.2, // quick transitions
+    targetMaxPauseSeconds: 2.0,
     idealPausesRange: [2, 6],
-    expectedVocalDynamicMin: 35,
+    expectedVocalDynamicMin: 75,
   },
   viva: {
     id: 'viva',
@@ -25,13 +25,13 @@ export const TALK_TYPE_CONFIGS: Record<TalkTypeId, TalkTypeConfig> = {
     tagline: 'Structured & articulate defence',
     description: 'Designed for thesis orals, project examinations, and technical Q&A.',
     targetDurationSeconds: 300, // 5:00
-    durationRange: [270, 330], // 4:30 to 5:30
-    idealPaceRange: [120, 150], // measured, thoughtful pace
-    targetFillersPerMin: 1.8, // high clarity required
+    durationRange: [285, 315], // ±5% ideal window
+    idealPaceRange: [120, 150],
+    targetFillersPerMin: 2.0,
     targetRepeatsPerMin: 0.6,
-    targetMaxPauseSeconds: 3.5, // thoughtful pauses before complex points are natural
+    targetMaxPauseSeconds: 2.0,
     idealPausesRange: [4, 10],
-    expectedVocalDynamicMin: 30,
+    expectedVocalDynamicMin: 75,
   },
   presentation: {
     id: 'presentation',
@@ -40,20 +40,40 @@ export const TALK_TYPE_CONFIGS: Record<TalkTypeId, TalkTypeConfig> = {
     tagline: 'Engaging, clear & balanced',
     description: 'Standard classroom seminar or slide lecture with smooth narrative transitions.',
     targetDurationSeconds: 420, // 7:00
-    durationRange: [360, 480], // 6:00 to 8:00
-    idealPaceRange: [125, 155], // comfortable listening speed
-    targetFillersPerMin: 2.2,
+    durationRange: [399, 441], // ±5% ideal window
+    idealPaceRange: [120, 150],
+    targetFillersPerMin: 2.0,
     targetRepeatsPerMin: 0.8,
-    targetMaxPauseSeconds: 3.0,
+    targetMaxPauseSeconds: 2.0,
     idealPausesRange: [5, 14],
-    expectedVocalDynamicMin: 32,
+    expectedVocalDynamicMin: 75,
   },
 };
 
 export const TALK_TYPES_LIST = Object.values(TALK_TYPE_CONFIGS);
 
+export function buildEffectiveTalkConfig(
+  talkTypeId: TalkTypeId,
+  customTargetSeconds?: number
+): TalkTypeConfig {
+  const base = TALK_TYPE_CONFIGS[talkTypeId];
+  const target =
+    customTargetSeconds && customTargetSeconds >= 15
+      ? Math.round(customTargetSeconds)
+      : base.targetDurationSeconds;
+  const minDur = Math.round(target * 0.95);
+  const maxDur = Math.round(target * 1.05);
+
+  return {
+    ...base,
+    targetDurationSeconds: target,
+    durationRange: [minDur, maxDur],
+  };
+}
+
 export function formatTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
+  const safe = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
