@@ -1,6 +1,4 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, AlertCircle } from 'lucide-react';
-import { STATUS_TOKENS } from '../theme/designSystem';
+import React from 'react';
 
 interface ScoreRingProps {
   score: number; // 0 - 100
@@ -10,112 +8,84 @@ interface ScoreRingProps {
   subtitle?: string;
 }
 
-const ANIMATION_DURATION_MS = 1100;
+export function getPerformanceLabel(score: number): 'Excellent' | 'Good' | 'Average' | 'Needs Improvement' {
+  if (score >= 85) return 'Excellent';
+  if (score >= 70) return 'Good';
+  if (score >= 55) return 'Average';
+  return 'Needs Improvement';
+}
 
 export const ScoreRing: React.FC<ScoreRingProps> = ({
   score,
-  size = 156,
+  size = 148,
   strokeWidth = 11,
-  label = 'Overall Score',
+  label = 'Overall Presentation Score',
   subtitle,
 }) => {
-  const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
-  const [animatedScore, setAnimatedScore] = useState<number>(0);
-
-  useEffect(() => {
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion || clampedScore === 0) {
-      setAnimatedScore(clampedScore);
-      return;
-    }
-
-    setAnimatedScore(0);
-    let animationFrameId = 0;
-    let startTime: number | null = null;
-
-    const tick = (timestamp: number) => {
-      if (startTime === null) {
-        startTime = timestamp;
-      }
-      const elapsed = timestamp - startTime;
-      const linearProgress = Math.min(1, elapsed / ANIMATION_DURATION_MS);
-      const easedProgress = 1 - Math.pow(1 - linearProgress, 3);
-
-      setAnimatedScore(clampedScore * easedProgress);
-
-      if (linearProgress < 1) {
-        animationFrameId = window.requestAnimationFrame(tick);
-      } else {
-        setAnimatedScore(clampedScore);
-      }
-    };
-
-    animationFrameId = window.requestAnimationFrame(tick);
-
-    return () => {
-      if (animationFrameId) {
-        window.cancelAnimationFrame(animationFrameId);
-      }
-    };
-  }, [clampedScore]);
-
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (animatedScore / 100) * circumference;
-  const displayedNumber = Math.round(animatedScore);
+  const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
+  const offset = circumference - (clampedScore / 100) * circumference;
+  const statusText = getPerformanceLabel(clampedScore);
 
-  const statusKey =
-    clampedScore < 50 ? 'red' : clampedScore <= 75 ? 'amber' : 'green';
-  const statusToken = STATUS_TOKENS[statusKey];
-  const StatusIcon =
-    statusKey === 'green'
-      ? CheckCircle2
-      : statusKey === 'amber'
-      ? AlertTriangle
-      : AlertCircle;
-  const statusText =
-    statusKey === 'green'
-      ? 'Excellent'
-      : statusKey === 'amber'
-      ? 'Getting There'
-      : 'Needs Work';
+  // Determine color theme based on score
+  let strokeColor = '#10b981'; // emerald-500 (On Target)
+  let textColor = 'text-emerald-600 dark:text-emerald-400';
+  let badgeBg =
+    'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+
+  if (clampedScore < 55) {
+    strokeColor = '#ef4444'; // red-500 (Needs Attention)
+    textColor = 'text-rose-600 dark:text-rose-400';
+    badgeBg =
+      'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+  } else if (clampedScore < 70) {
+    strokeColor = '#f59e0b'; // amber-500 (Needs Adjustment)
+    textColor = 'text-amber-600 dark:text-amber-400';
+    badgeBg =
+      'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+  } else if (clampedScore < 85) {
+    strokeColor = '#10b981'; // emerald-500 (Good)
+    textColor = 'text-emerald-600 dark:text-emerald-400';
+    badgeBg =
+      'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
+  }
 
   return (
     <div className="flex flex-col items-center justify-center">
       <div className="relative" style={{ width: size, height: size }}>
-        <svg className="relative transform -rotate-90" width={size} height={size}>
-          {/* Background track */}
+        <svg className="transform -rotate-90" width={size} height={size}>
+          {/* Background circle */}
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke="#E8DEC8"
+            stroke="currentColor"
             strokeWidth={strokeWidth}
+            className="text-stone-200 dark:text-stone-800 transition-colors"
             fill="transparent"
           />
-          {/* Solid status arc */}
+          {/* Progress circle */}
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={statusToken.color}
+            stroke={strokeColor}
             strokeWidth={strokeWidth}
             strokeDasharray={circumference}
             strokeDashoffset={offset}
             strokeLinecap="round"
+            className="transition-all duration-700 ease-out"
             fill="transparent"
           />
         </svg>
 
-        {/* Center content with large Bricolage Grotesque bold number */}
+        {/* Center content */}
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="font-display text-[32px] font-bold leading-none tracking-tight tabular-nums text-[#14141A]">
-            {displayedNumber}
+          <span className={`text-3xl sm:text-4xl font-extrabold tracking-tight ${textColor}`}>
+            {clampedScore}
           </span>
-          <span className="text-[12px] font-bold uppercase tracking-wider text-[#4A463F] mt-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400 mt-0.5">
             / 100
           </span>
         </div>
@@ -123,13 +93,12 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
 
       <div className="mt-3 text-center">
         <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1 text-[12px] font-bold rounded-full border ${statusToken.badgeClass}`}
+          className={`inline-block px-3 py-0.5 text-xs font-bold rounded-full border ${badgeBg}`}
         >
-          <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-          <span>{statusText}</span>
+          {statusText}
         </span>
         {label && (
-          <p className="text-[14px] font-medium text-[#4A463F] mt-1">
+          <p className="text-xs font-medium text-stone-500 dark:text-stone-400 mt-1.5">
             {subtitle || label}
           </p>
         )}

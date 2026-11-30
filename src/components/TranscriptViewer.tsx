@@ -1,35 +1,16 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { HighlightedSpan, RepeatedWordStat, SpeechAttempt } from '../types/speech';
-import { TalkTypeConfig } from '../config/talkTypes';
-import { analyzeTranscriptSection } from '../utils/textAnalysis';
-import { SectionRedoModal } from './SectionRedoModal';
-import { FileText, Filter, X, Sparkles, Mic, Check, Pencil, Ban } from 'lucide-react';
+import React, { useState } from 'react';
+import { HighlightedSpan, RepeatedWordStat } from '../types/speech';
+import { FileText, Filter, X, Sparkles, Info } from 'lucide-react';
 
 interface TranscriptViewerProps {
   transcript: string;
   highlightSpans: HighlightedSpan[];
   fillersCount: number;
   repetitionsCount: number;
-  correctionCount?: number;
+  falseStartsCount?: number;
   activeSelectedWord?: string | null;
   onClearSelectedWord?: () => void;
   repeatedWordStats?: RepeatedWordStat[];
-  attempt?: SpeechAttempt;
-  talkConfig?: TalkTypeConfig;
-  customFillers?: string[];
-  highlightedMarkerWordIndices?: number[] | null;
-  highlightedMarkerKey?: number;
-  onWordSeek?: (timeSeconds: number, wordIndex: number) => void;
-  onDismissHighlight?: (wordIndices: number[], spanType: 'filler' | 'repetition') => void;
-  onEditWord?: (wordIndex: number, newText: string) => void;
-}
-
-interface WordToken {
-  wordIndex: number;
-  text: string;
-  startIdx: number;
-  endIdx: number;
-  trailingSpace: string;
 }
 
 export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
@@ -37,101 +18,34 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
   highlightSpans,
   fillersCount,
   repetitionsCount,
-  correctionCount = 0,
+  falseStartsCount,
   activeSelectedWord,
   onClearSelectedWord,
   repeatedWordStats = [],
-  attempt,
-  talkConfig,
-  customFillers = [],
-  highlightedMarkerWordIndices,
-  highlightedMarkerKey,
-  onWordSeek,
-  onDismissHighlight,
-  onEditWord,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'fillers' | 'repeats'>('all');
+  const [filter, setFilter] = useState<'all' | 'fillers' | 'repeats' | 'false_starts'>('all');
   const [selectedSpan, setSelectedSpan] = useState<HighlightedSpan | null>(null);
-  const [rangeStartIdx, setRangeStartIdx] = useState<number | null>(null);
-  const [rangeEndIdx, setRangeEndIdx] = useState<number | null>(null);
-  const [isRedoOpen, setIsRedoOpen] = useState(false);
 
-  const [activeTokenIndex, setActiveTokenIndex] = useState<number | null>(null);
-  const [activeTokenSpan, setActiveTokenSpan] = useState<HighlightedSpan | null>(null);
-  const [isEditingWord, setIsEditingWord] = useState(false);
-  const [editDraft, setEditDraft] = useState('');
-  const [popoverCoords, setPopoverCoords] = useState<{ top: number; left: number } | null>(null);
-  const editInputRef = useRef<HTMLInputElement | null>(null);
-  const transcriptContainerRef = useRef<HTMLDivElement | null>(null);
+  if (!transcript) {
+    return (
+      <div className="p-6 bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 text-stone-500 text-center text-sm">
+        No transcript available for this recording.
+      </div>
+    );
+  }
 
-  useEffect(() => {
-    setRangeStartIdx(null);
-    setRangeEndIdx(null);
-    setSelectedSpan(null);
-    setIsRedoOpen(false);
-    setActiveTokenIndex(null);
-    setActiveTokenSpan(null);
-    setIsEditingWord(false);
-    setEditDraft('');
-    setPopoverCoords(null);
-  }, [transcript, attempt?.id, highlightSpans.length]);
+  const resolvedFalseStartsCount =
+    typeof falseStartsCount === 'number'
+      ? falseStartsCount
+      : highlightSpans.filter((s) => s.type === 'false_start').length || repetitionsCount;
 
-  useEffect(() => {
-    if (isEditingWord) {
-      editInputRef.current?.focus();
-      editInputRef.current?.select();
-    }
-  }, [isEditingWord]);
+  const repeatedHighlightsCount = highlightSpans.filter((s) => s.type === 'repetition').length;
 
-  useEffect(() => {
-    if (
-      !highlightedMarkerWordIndices ||
-      highlightedMarkerWordIndices.length === 0 ||
-      !transcriptContainerRef.current
-    ) {
-      return;
-    }
-    const targetIdx = highlightedMarkerWordIndices[0];
-    const targetEl = transcriptContainerRef.current.querySelector(
-      `[data-word-index="${targetIdx}"]`
-    ) as HTMLElement | null;
-    if (targetEl) {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [highlightedMarkerKey, highlightedMarkerWordIndices]);
-
-  const { leadingSpace, tokens } = useMemo(() => {
-    if (!transcript) return { leadingSpace: '', tokens: [] as WordToken[] };
-    const leadingMatch = transcript.match(/^\s*/);
-    const leading = leadingMatch ? leadingMatch[0] : '';
-    const result: WordToken[] = [];
-    const regex = /(\S+)(\s*)/g;
-    regex.lastIndex = leading.length;
-    let match: RegExpExecArray | null;
-    let wordIndex = 0;
-
-    while ((match = regex.exec(transcript)) !== null) {
-      const wordText = match[1];
-      const trailingSpace = match[2] || '';
-      const startIdx = match.index;
-      const endIdx = startIdx + wordText.length;
-      result.push({
-        wordIndex,
-        text: wordText,
-        startIdx,
-        endIdx,
-        trailingSpace,
-      });
-      wordIndex += 1;
-    }
-
-    return { leadingSpace: leading, tokens: result };
-  }, [transcript]);
-
-  const wordOccurrences = useMemo(() => {
-    if (!activeSelectedWord || !transcript) return [];
-    const lowerWord = activeSelectedWord.toLowerCase();
-    const regex = new RegExp(`\\b${lowerWord}\\b`, 'gi');
+  // Locate occurrences when inspecting a specific word
+  const wordOccurrences = React.useMemo(() => {
+    if (!activeSelectedWord) return [];
+    const escaped = activeSelectedWord.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`\\b${escaped}\\b`, 'gi');
     const matches: { startIdx: number; endIdx: number; text: string }[] = [];
     let m: RegExpExecArray | null;
     while ((m = regex.exec(transcript)) !== null) {
@@ -144,293 +58,163 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
     return matches;
   }, [transcript, activeSelectedWord]);
 
-  const activeSpans = highlightSpans.filter((span) => {
-    if (filter === 'fillers') return span.type === 'filler';
-    if (filter === 'repeats') return span.type === 'repetition';
-    return true;
-  });
-
-  const hasRangeSelection = rangeStartIdx !== null && rangeEndIdx !== null;
-  const selectionMin =
-    rangeStartIdx !== null
-      ? rangeEndIdx !== null
-        ? Math.min(rangeStartIdx, rangeEndIdx)
-        : rangeStartIdx
-      : null;
-  const selectionMax =
-    rangeStartIdx !== null
-      ? rangeEndIdx !== null
-        ? Math.max(rangeStartIdx, rangeEndIdx)
-        : rangeStartIdx
-      : null;
-
-  const selectedSectionText =
-    selectionMin !== null && selectionMax !== null && tokens[selectionMin] && tokens[selectionMax]
-      ? transcript.slice(tokens[selectionMin].startIdx, tokens[selectionMax].endIdx)
-      : '';
-
-  const beforeSectionMetrics = useMemo(() => {
-    if (
-      !transcript ||
-      !hasRangeSelection ||
-      selectionMin === null ||
-      selectionMax === null ||
-      !attempt ||
-      !selectedSectionText
-    ) {
-      return null;
+  const getSpanStyle = (type: HighlightedSpan['type']) => {
+    if (type === 'filler') {
+      return {
+        classes:
+          'bg-orange-100 hover:bg-orange-200 text-orange-950 dark:bg-orange-950/70 dark:hover:bg-orange-900/80 dark:text-orange-200 border-b-2 border-orange-500',
+        badge:
+          'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300 border-orange-300 dark:border-orange-800',
+        label: 'Filler Word',
+      };
     }
-    return analyzeTranscriptSection(
-      attempt,
-      selectionMin,
-      selectionMax,
-      selectedSectionText,
-      customFillers
-    );
-  }, [transcript, hasRangeSelection, selectionMin, selectionMax, attempt, selectedSectionText, customFillers]);
-
-  if (!transcript) {
-    return (
-      <div className="ds-card p-6 text-[#4A463F] text-center text-[14px]">
-        No transcript available for this recording.
-      </div>
-    );
-  }
-
-  const activeToken =
-    activeTokenIndex !== null && tokens[activeTokenIndex]
-      ? tokens[activeTokenIndex]
-      : null;
-
-  const handleWordClick = (
-    token: WordToken,
-    overlappingSpan: HighlightedSpan | null,
-    targetEl: HTMLButtonElement
-  ) => {
-    // Seek audio playhead to this word's timestamp
-    if (onWordSeek) {
-      const wordTiming = attempt?.words?.[token.wordIndex];
-      const totalDuration = Math.max(1, attempt?.audioDuration || 1);
-      const seekSec =
-        wordTiming && Number.isFinite(wordTiming.start)
-          ? wordTiming.start
-          : (token.wordIndex / Math.max(1, tokens.length)) * totalDuration;
-      onWordSeek(seekSec, token.wordIndex);
+    if (type === 'false_start') {
+      return {
+        classes:
+          'bg-yellow-100 hover:bg-yellow-200 text-yellow-950 dark:bg-yellow-950/70 dark:hover:bg-yellow-900/80 dark:text-yellow-200 border-b-2 border-yellow-500',
+        badge:
+          'bg-yellow-100 text-yellow-800 dark:bg-yellow-950 dark:text-yellow-300 border-yellow-300 dark:border-yellow-800',
+        label: 'False Start',
+      };
     }
-
-    setActiveTokenIndex(token.wordIndex);
-    setActiveTokenSpan(overlappingSpan);
-    setIsEditingWord(false);
-    setEditDraft(token.text);
-
-    const container = transcriptContainerRef.current;
-    if (container) {
-      const btnRect = targetEl.getBoundingClientRect();
-      const containerRect = container.getBoundingClientRect();
-      const popoverWidth = Math.min(320, containerRect.width);
-      const top = btnRect.bottom - containerRect.top + 8;
-      const rawLeft = btnRect.left - containerRect.left;
-      const maxLeft = Math.max(0, containerRect.width - popoverWidth);
-      const left = Math.max(0, Math.min(maxLeft, rawLeft));
-      setPopoverCoords({ top, left });
-    } else {
-      setPopoverCoords(null);
-    }
-
-    if (overlappingSpan) {
-      setSelectedSpan(overlappingSpan);
-    }
-
-    if (rangeStartIdx === null) {
-      setRangeStartIdx(token.wordIndex);
-      setRangeEndIdx(null);
-    } else if (rangeEndIdx === null) {
-      setRangeEndIdx(token.wordIndex);
-    } else {
-      setRangeStartIdx(token.wordIndex);
-      setRangeEndIdx(null);
-    }
+    return {
+      classes:
+        'bg-rose-100 hover:bg-rose-200 text-rose-950 dark:bg-rose-950/70 dark:hover:bg-rose-900/80 dark:text-rose-200 border-b-2 border-rose-500',
+      badge:
+        'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800',
+      label: 'Repeated Word / Phrase',
+    };
   };
 
-  const handleClearSelection = () => {
-    setRangeStartIdx(null);
-    setRangeEndIdx(null);
-  };
+  const renderHighlightedText = () => {
+    // Mode A: Inspecting a specific word from RepeatedWordsInspector or ClarityPanel
+    if (activeSelectedWord && wordOccurrences.length > 0) {
+      const elements: React.ReactNode[] = [];
+      let lastIndex = 0;
 
-  const handleCloseWordMenu = () => {
-    setActiveTokenIndex(null);
-    setActiveTokenSpan(null);
-    setIsEditingWord(false);
-    setEditDraft('');
-    setPopoverCoords(null);
-  };
-
-  const handleDismissAsNotFiller = () => {
-    if (!activeTokenSpan || !onDismissHighlight) return;
-    const spanWordIndices = tokens
-      .filter(
-        (t) =>
-          Math.max(activeTokenSpan.startIdx, t.startIdx) <
-          Math.min(activeTokenSpan.endIdx, t.endIdx)
-      )
-      .map((t) => t.wordIndex);
-
-    if (spanWordIndices.length === 0 && activeTokenIndex !== null) {
-      spanWordIndices.push(activeTokenIndex);
-    }
-
-    onDismissHighlight(spanWordIndices, activeTokenSpan.type);
-    handleCloseWordMenu();
-    handleClearSelection();
-  };
-
-  const handleSaveEditedWord = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (activeTokenIndex === null || !activeToken || !onEditWord) return;
-    const trimmed = editDraft.trim();
-    if (!trimmed || trimmed === activeToken.text) {
-      setIsEditingWord(false);
-      return;
-    }
-    onEditWord(activeTokenIndex, trimmed);
-    handleCloseWordMenu();
-    handleClearSelection();
-  };
-
-  const renderInteractiveWords = () => {
-    const nodes: React.ReactNode[] = [];
-    if (leadingSpace) {
-      nodes.push(<span key="leading-space">{leadingSpace}</span>);
-    }
-
-    tokens.forEach((token) => {
-      const isInRange =
-        selectionMin !== null &&
-        selectionMax !== null &&
-        token.wordIndex >= selectionMin &&
-        token.wordIndex <= selectionMax;
-      const isBoundary =
-        token.wordIndex === selectionMin || token.wordIndex === selectionMax;
-      const isActiveWord = token.wordIndex === activeTokenIndex;
-
-      const occIndex = activeSelectedWord
-        ? wordOccurrences.findIndex(
-            (occ) => Math.max(occ.startIdx, token.startIdx) < Math.min(occ.endIdx, token.endIdx)
-          )
-        : -1;
-
-      const overlappingSpan =
-        activeSpans.find(
-          (span) => Math.max(span.startIdx, token.startIdx) < Math.min(span.endIdx, token.endIdx)
-        ) || null;
-
-      const isMarkerHighlighted = Boolean(
-        highlightedMarkerWordIndices &&
-          highlightedMarkerWordIndices.includes(token.wordIndex)
-      );
-
-      let wordClasses =
-        'inline rounded px-0.5 py-0.2 transition-colors cursor-pointer hover:bg-white/10 text-[#F4F4F8]';
-
-      if (isMarkerHighlighted) {
-        wordClasses =
-          'inline rounded px-1.5 py-0.5 bg-[#22D3EE]/25 text-[#22D3EE] font-bold border border-cyan-500/40 cursor-pointer';
-      } else if (occIndex !== -1) {
-        wordClasses =
-          'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#22D3EE]/25 text-[#22D3EE] font-bold border border-cyan-500/40 cursor-pointer';
-      } else if (isInRange) {
-        wordClasses = isBoundary
-          ? 'inline rounded px-1 py-0.5 bg-gradient-to-r from-[#6366F1] to-[#A855F7] text-white font-bold cursor-pointer'
-          : 'inline rounded px-0.5 py-0.5 bg-[#6366F1]/20 text-[#F4F4F8] border-b border-[#6366F1] font-medium cursor-pointer';
-      } else if (overlappingSpan) {
-        const isFiller = overlappingSpan.type === 'filler';
-        wordClasses = isFiller
-          ? 'inline rounded px-1.5 py-0.5 bg-[#FBBF24]/20 hover:bg-[#FBBF24]/30 text-[#FBBF24] border border-[#FBBF24]/50 font-semibold cursor-pointer'
-          : 'inline rounded px-1.5 py-0.5 bg-[#A855F7]/20 hover:bg-[#A855F7]/30 text-[#A855F7] border border-[#A855F7]/50 font-semibold cursor-pointer';
-      }
-
-      if (isActiveWord && !isMarkerHighlighted) {
-        wordClasses += ' outline outline-2 outline-[#22D3EE]';
-      }
-
-      nodes.push(
-        <button
-          key={`word-${token.wordIndex}`}
-          type="button"
-          data-word-index={token.wordIndex}
-          onClick={(e) => handleWordClick(token, overlappingSpan, e.currentTarget)}
-          className={wordClasses}
-          title={
-            overlappingSpan
-              ? `${overlappingSpan.type === 'filler' ? 'Filler word' : 'Repeated phrase'}: "${overlappingSpan.text}" — click to seek audio, mark not a filler, or edit word`
-              : 'Click to seek audio, edit word, or select section'
-          }
-        >
-          <span>{token.text}</span>
-          {occIndex !== -1 && (
-            <span className="text-[10px] bg-[#1E1E28] text-[#22D3EE] px-1 rounded-sm font-mono border border-white/10">
-              #{occIndex + 1}
+      wordOccurrences.forEach((occ, idx) => {
+        if (occ.startIdx > lastIndex) {
+          elements.push(
+            <span key={`text-before-${idx}`}>
+              {transcript.slice(lastIndex, occ.startIdx)}
             </span>
-          )}
-        </button>
-      );
+          );
+        }
 
-      if (token.trailingSpace) {
-        const spaceInRange =
-          hasRangeSelection &&
-          selectionMin !== null &&
-          selectionMax !== null &&
-          token.wordIndex >= selectionMin &&
-          token.wordIndex < selectionMax;
-
-        nodes.push(
-          <span
-            key={`space-${token.wordIndex}`}
-            className={spaceInRange ? 'bg-[#6366F1]/20' : undefined}
+        elements.push(
+          <mark
+            key={`word-occ-${idx}`}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-indigo-600 text-white font-extrabold shadow-xs"
+            title={`Occurrence #${idx + 1} of "${activeSelectedWord}"`}
           >
-            {token.trailingSpace}
+            <span>{transcript.slice(occ.startIdx, occ.endIdx)}</span>
+            <span className="text-[9px] bg-white/30 px-1 rounded-sm font-mono">
+              #{idx + 1}
+            </span>
+          </mark>
+        );
+
+        lastIndex = occ.endIdx;
+      });
+
+      if (lastIndex < transcript.length) {
+        elements.push(<span key="text-end-occ">{transcript.slice(lastIndex)}</span>);
+      }
+
+      return elements;
+    }
+
+    // Mode B: Standard highlights (Orange = filler, Red = repeated, Yellow = false start)
+    const activeSpans = highlightSpans
+      .filter((span) => {
+        if (filter === 'fillers') return span.type === 'filler';
+        if (filter === 'repeats') return span.type === 'repetition';
+        if (filter === 'false_starts') return span.type === 'false_start';
+        return true;
+      })
+      .sort((a, b) => a.startIdx - b.startIdx);
+
+    const elements: React.ReactNode[] = [];
+    let lastIndex = 0;
+
+    activeSpans.forEach((span, idx) => {
+      if (span.startIdx < lastIndex) return; // safety guard against overlap
+      if (span.startIdx > lastIndex) {
+        elements.push(
+          <span key={`text-${idx}-${lastIndex}`}>
+            {transcript.slice(lastIndex, span.startIdx)}
           </span>
         );
       }
+
+      const style = getSpanStyle(span.type);
+      const isSelected =
+        selectedSpan?.startIdx === span.startIdx && selectedSpan?.endIdx === span.endIdx;
+
+      elements.push(
+        <button
+          type="button"
+          key={`span-${idx}-${span.startIdx}`}
+          onClick={() => setSelectedSpan(isSelected ? null : span)}
+          className={`inline-block px-1 py-0.5 rounded font-medium cursor-pointer transition-all ${style.classes} ${
+            isSelected ? 'ring-2 ring-stone-900 dark:ring-white' : ''
+          }`}
+          title={`${style.label}: Click for explanation`}
+        >
+          {transcript.slice(span.startIdx, span.endIdx)}
+        </button>
+      );
+
+      lastIndex = span.endIdx;
     });
 
-    return nodes;
+    if (lastIndex < transcript.length) {
+      elements.push(
+        <span key={`text-end-${lastIndex}`}>{transcript.slice(lastIndex)}</span>
+      );
+    }
+
+    return elements;
   };
 
   return (
-    <div className="ds-card p-6 space-y-6">
+    <div className="bg-white dark:bg-stone-900 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
       {/* Header & filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/10">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <FileText className="w-5 h-5 text-[#22D3EE]" />
-          <h4 className="font-display text-[20px] font-bold text-[#F4F4F8]">
-            Verbatim Transcript
-          </h4>
-          {correctionCount > 0 && (
-            <span className="text-[12px] font-bold px-3 py-1 rounded-full bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/40 tabular-nums">
-              Corrected by you: {correctionCount} {correctionCount === 1 ? 'change' : 'changes'}
-            </span>
-          )}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100 dark:border-stone-800">
+        <div className="flex items-center gap-2">
+          <FileText className="w-4 h-4 text-stone-500" />
+          <div>
+            <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+              Transcript Analysis
+            </h4>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400">
+              Click any highlighted word or phrase to inspect why it was flagged.
+            </p>
+          </div>
         </div>
 
         {/* Filter buttons */}
         {!activeSelectedWord ? (
-          <div className="flex flex-wrap items-center gap-2 text-[14px]">
-            <Filter className="w-4 h-4 text-[#A1A1B5] mr-0.5" />
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <Filter className="w-3 h-3 text-stone-400 mr-0.5" />
             <button
               type="button"
               onClick={() => setFilter('all')}
-              className={filter === 'all' ? 'ds-btn-primary text-[14px]' : 'ds-btn-secondary text-[14px]'}
+              className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
+                filter === 'all'
+                  ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900 font-bold'
+                  : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200'
+              }`}
             >
-              All Highlights
+              All
             </button>
             <button
               type="button"
               onClick={() => setFilter('fillers')}
-              className={`inline-flex items-center justify-center min-h-[48px] px-5 rounded-full text-[14px] font-bold transition-colors cursor-pointer border ${
+              className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
                 filter === 'fillers'
-                  ? 'bg-[#6366F1]/20 border-2 border-[#6366F1] text-[#22D3EE] shadow-sm'
-                  : 'bg-[#1E1E28] text-[#F4F4F8] border-white/10 hover:bg-[#252535]'
+                  ? 'bg-orange-500 text-white font-bold'
+                  : 'bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300 hover:bg-orange-100'
               }`}
             >
               Fillers ({fillersCount})
@@ -438,19 +222,30 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
             <button
               type="button"
               onClick={() => setFilter('repeats')}
-              className={`inline-flex items-center justify-center min-h-[48px] px-5 rounded-full text-[14px] font-bold transition-colors cursor-pointer border ${
+              className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
                 filter === 'repeats'
-                  ? 'bg-[#6366F1]/20 border-2 border-[#6366F1] text-[#22D3EE] shadow-sm'
-                  : 'bg-[#1E1E28] text-[#F4F4F8] border-white/10 hover:bg-[#252535]'
+                  ? 'bg-rose-600 text-white font-bold'
+                  : 'bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300 hover:bg-rose-100'
               }`}
             >
-              Repeated Stammers ({repetitionsCount})
+              Repeated ({repeatedHighlightsCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilter('false_starts')}
+              className={`px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer ${
+                filter === 'false_starts'
+                  ? 'bg-yellow-500 text-stone-950 font-bold'
+                  : 'bg-yellow-50 dark:bg-yellow-950/40 text-yellow-800 dark:text-yellow-300 hover:bg-yellow-100'
+              }`}
+            >
+              False Starts ({resolvedFalseStartsCount})
             </button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <span className="text-[14px] font-bold px-4 py-2 rounded-full bg-[#22D3EE]/15 text-[#22D3EE] border border-cyan-500/30 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-indigo-500" />
               <span>
                 "{activeSelectedWord}" ({wordOccurrences.length} found)
               </span>
@@ -460,9 +255,9 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
               <button
                 type="button"
                 onClick={onClearSelectedWord}
-                className="ds-btn-secondary gap-1.5 text-[14px]"
+                className="flex items-center gap-1 text-xs text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 px-2 py-1 rounded-lg hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-3.5 h-3.5" />
                 <span>Reset</span>
               </button>
             )}
@@ -470,220 +265,77 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
         )}
       </div>
 
-      {/* Section Selection Bar */}
-      <div className="ds-subcard flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[14px]">
-        {rangeStartIdx === null ? (
-          <p className="text-[#A1A1B5]">
-            Click any highlighted filler or word to mark <strong className="text-[#F4F4F8]">Not a filler</strong> or <strong className="text-[#F4F4F8]">Edit word</strong>, or click a <strong className="text-[#F4F4F8]">first</strong> and <strong className="text-[#F4F4F8]">last word</strong> to practice a section.
-          </p>
-        ) : rangeEndIdx === null ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
-            <p className="text-[#34D399] font-semibold">
-              First word selected: <strong className="text-[#F4F4F8]">"{tokens[rangeStartIdx]?.text}"</strong> — click another word to select a section, or use the editor below.
-            </p>
-            <button
-              type="button"
-              onClick={handleClearSelection}
-              className="ds-btn-secondary text-[14px]"
-            >
-              Clear
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-3 w-full">
-            <div className="min-w-0 flex-1">
-              <span className="font-bold text-[#34D399]">
-                Selected {selectionMax! - selectionMin! + 1} words:
-              </span>{' '}
-              <span className="text-[#A1A1B5] italic truncate inline-block max-w-md align-bottom">
-                "{selectedSectionText}"
+      {/* Interactive Explanation Drawer when a highlighted word is clicked */}
+      {selectedSpan && !activeSelectedWord && (
+        <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 flex items-start justify-between gap-3">
+          <div className="space-y-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-full font-bold border text-[11px] ${
+                  getSpanStyle(selectedSpan.type).badge
+                }`}
+              >
+                {getSpanStyle(selectedSpan.type).label}
+              </span>
+              <span className="font-extrabold text-sm text-stone-900 dark:text-stone-100">
+                "{selectedSpan.text}"
               </span>
             </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleClearSelection}
-                className="ds-btn-secondary text-[14px]"
-              >
-                Clear
-              </button>
-
-              {attempt && talkConfig && beforeSectionMetrics && (
-                <button
-                  type="button"
-                  onClick={() => setIsRedoOpen(true)}
-                  className="ds-btn-primary gap-2 text-[14px]"
-                >
-                  <Mic className="w-4 h-4 text-white" />
-                  <span>Redo this section</span>
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Transcript text container with anchored word popover */}
-      <div
-        ref={transcriptContainerRef}
-        className="relative text-[16px] leading-[1.75] text-[#F4F4F8] font-normal whitespace-pre-wrap"
-      >
-        {renderInteractiveWords()}
-
-        {activeToken && (onEditWord || onDismissHighlight) && (
-          <div
-            role="dialog"
-            aria-label="Transcript word actions"
-            style={
-              popoverCoords
-                ? { top: `${popoverCoords.top}px`, left: `${popoverCoords.left}px` }
-                : undefined
-            }
-            className={`${
-              popoverCoords ? 'absolute z-30 w-[min(320px,100%)]' : 'mt-4 w-full'
-            } ds-card p-4 space-y-3 bg-[#15151C] border border-white/10 shadow-xl`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                {activeTokenSpan ? (
-                  <span
-                    className={`text-[12px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${
-                      activeTokenSpan.type === 'filler'
-                        ? 'bg-[#FBBF24]/20 text-[#FBBF24] border-[#FBBF24]/50'
-                        : 'bg-[#A855F7]/20 text-[#A855F7] border-[#A855F7]/50'
-                    }`}
-                  >
-                    {activeTokenSpan.type === 'filler' ? 'Filler' : 'Repeat'}
-                  </span>
-                ) : (
-                  <span className="text-[12px] font-semibold px-2.5 py-0.5 rounded-full bg-[#1E1E28] text-[#F4F4F8] border border-white/10 shrink-0">
-                    Word
-                  </span>
-                )}
-                <span className="text-[14px] font-bold text-[#F4F4F8] truncate">
-                  &ldquo;{activeTokenSpan ? activeTokenSpan.text : activeToken.text}&rdquo;
-                </span>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleCloseWordMenu}
-                aria-label="Close word actions"
-                className="w-12 h-12 rounded-full bg-[#1E1E28] hover:bg-[#252535] border border-white/10 text-[#F4F4F8] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {!isEditingWord ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {activeTokenSpan && onDismissHighlight && (
-                  <button
-                    type="button"
-                    onClick={handleDismissAsNotFiller}
-                    className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 rounded-full text-[14px] font-bold bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/40 hover:bg-[#34D399]/25 transition-colors cursor-pointer"
-                  >
-                    <Ban className="w-4 h-4" />
-                    <span>Not a filler</span>
-                  </button>
-                )}
-
-                {onEditWord && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditDraft(activeToken.text);
-                      setIsEditingWord(true);
-                    }}
-                    className="ds-btn-secondary gap-1.5 text-[14px]"
-                  >
-                    <Pencil className="w-4 h-4 text-[#F4F4F8]" />
-                    <span>Edit word</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <form
-                onSubmit={handleSaveEditedWord}
-                className="space-y-3"
-              >
-                <input
-                  ref={editInputRef}
-                  type="text"
-                  value={editDraft}
-                  onChange={(e) => setEditDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setIsEditingWord(false);
-                    }
-                  }}
-                  aria-label="Edit word text"
-                  className="ds-input w-full px-4 py-2 text-[14px] font-semibold"
-                />
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsEditingWord(false)}
-                    className="ds-btn-secondary text-[14px]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={!editDraft.trim() || editDraft.trim() === activeToken.text}
-                    className="ds-btn-primary gap-1.5 text-[14px]"
-                  >
-                    <Check className="w-4 h-4" />
-                    <span>Save</span>
-                  </button>
-                </div>
-              </form>
+            <p className="text-stone-700 dark:text-stone-300 leading-relaxed">
+              {selectedSpan.explanation ||
+                (selectedSpan.type === 'filler'
+                  ? `Detected filler word "${selectedSpan.text}" interrupting sentence momentum.`
+                  : selectedSpan.type === 'false_start'
+                    ? `Immediate false start / stammer detected on "${selectedSpan.text}".`
+                    : `Repeated word or phrase "${selectedSpan.text}" detected across your speech.`)}
+            </p>
+            {selectedSpan.suggestion && (
+              <p className="text-indigo-700 dark:text-indigo-300 font-medium flex items-start gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{selectedSpan.suggestion}</span>
+              </p>
             )}
           </div>
-        )}
+
+          <button
+            type="button"
+            onClick={() => setSelectedSpan(null)}
+            className="p-1 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-700/60 cursor-pointer"
+            title="Close explanation"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Transcript text container */}
+      <div className="text-sm sm:text-base leading-relaxed text-stone-800 dark:text-stone-200 font-normal select-text whitespace-pre-wrap">
+        {renderHighlightedText()}
       </div>
 
       {/* Footer Legend */}
-      <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[14px] text-[#A1A1B5]">
-        <div className="flex flex-wrap items-center gap-5">
-          <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-[#FBBF24] border border-white/20" />
+      <div className="pt-3 border-t border-stone-100 dark:border-stone-800 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-500 dark:text-stone-400">
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
             <span>Filler words ({fillersCount})</span>
           </div>
-          <div className="flex items-center gap-2">
-            <span className="w-3 h-3 rounded-full bg-[#A855F7] border border-white/20" />
-            <span>Repeated phrases ({repetitionsCount})</span>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+            <span>Repeated words/phrases ({repeatedHighlightsCount})</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-yellow-400" />
+            <span>False starts ({resolvedFalseStartsCount})</span>
           </div>
           {repeatedWordStats.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="w-3 h-3 rounded-full bg-[#22D3EE] border border-white/20" />
+            <div className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
               <span>{repeatedWordStats.length} repeated vocabulary words</span>
             </div>
           )}
         </div>
-
-        {selectedSpan && (
-          <div className="text-[#F4F4F8] font-medium">
-            Selected: <strong className="font-bold text-[#F4F4F8]">"{selectedSpan.text}"</strong> (
-            {selectedSpan.type === 'filler' ? 'Filler word' : 'Repeated phrase'})
-          </div>
-        )}
       </div>
-
-      {/* Section Redo Mini Recorder Modal */}
-      {beforeSectionMetrics && talkConfig && (
-        <SectionRedoModal
-          isOpen={isRedoOpen}
-          onClose={() => setIsRedoOpen(false)}
-          sectionText={selectedSectionText}
-          beforeMetrics={beforeSectionMetrics}
-          talkConfig={talkConfig}
-          customFillers={customFillers}
-        />
-      )}
     </div>
   );
 };
-

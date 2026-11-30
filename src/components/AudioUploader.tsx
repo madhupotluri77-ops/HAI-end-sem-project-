@@ -1,10 +1,5 @@
 import React, { useState, useRef } from 'react';
 import { Upload, FileAudio, AlertCircle, X, CheckCircle2 } from 'lucide-react';
-import {
-  AUDIO_FILE_ACCEPT_ATTR,
-  isAcceptedAudioUpload,
-  resolveGeminiAudioMimeType,
-} from '../utils/audioMime';
 
 interface AudioUploaderProps {
   isOpen: boolean;
@@ -26,26 +21,20 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
 
   const handleFile = (file: File) => {
     setError(null);
-    if (!isAcceptedAudioUpload(file)) {
-      setError(
-        'Please select a valid audio file (MP3, MPEG, MPG, MPGA, WAV, M4A, AAC, WEBM, OGG, OPUS, or FLAC).'
-      );
+    if (file.size === 0) {
+      setError('No audio detected in this file (0 bytes). Please choose a valid recording or try a demo session.');
+      return;
+    }
+    if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|wav|m4a|webm|ogg|aac|flac)$/i)) {
+      setError('Unsupported file format. Please choose an audio file (MP3, WAV, M4A, WEBM, or OGG).');
       return;
     }
     // Limit to 45MB
     if (file.size > 45 * 1024 * 1024) {
-      setError('File size exceeds 45MB. Please upload a shorter audio clip.');
+      setError('File size exceeds 45MB. Please upload a shorter or compressed audio clip.');
       return;
     }
-    const resolvedMime = resolveGeminiAudioMimeType(file.type, file.name);
-    const normalizedFile =
-      file.type === resolvedMime
-        ? file
-        : new File([file], file.name, {
-            type: resolvedMime,
-            lastModified: file.lastModified,
-          });
-    setSelectedFile(normalizedFile);
+    setSelectedFile(file);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -64,27 +53,26 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/75 backdrop-blur-sm">
-      <div className="ds-card max-w-lg w-full p-6 relative">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 animate-in fade-in duration-200">
+      <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full p-6 border border-stone-200 dark:border-stone-800 shadow-xl relative">
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 w-12 h-12 rounded-full bg-[#1E1E28] hover:bg-[#282836] border border-white/[0.08] text-[#F4F4F8] flex items-center justify-center transition-colors cursor-pointer"
-          aria-label="Close upload dialog"
+          className="absolute top-5 right-5 p-2 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 transition-colors"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3 mb-2 pr-14">
-          <div className="w-12 h-12 rounded-[16px] bg-[#6366F1]/15 border border-[#6366F1]/30 text-[#22D3EE] flex items-center justify-center shrink-0">
+        <div className="flex items-center gap-2.5 mb-2">
+          <div className="p-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
             <Upload className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-display text-[20px] font-bold text-[#F4F4F8]">
+            <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
               Upload Audio File
             </h3>
-            <p className="text-[14px] text-[#A1A1B5]">
-              Upload a rehearsal recording for verbatim transcription &amp; metrics
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              Upload a rehearsal recording for verbatim transcription & metrics
             </p>
           </div>
         </div>
@@ -98,16 +86,16 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
           onDragLeave={() => setDragOver(false)}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
-          className={`mt-6 border border-dashed rounded-[16px] p-8 text-center cursor-pointer transition-colors ${
+          className={`mt-4 border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
             dragOver
-              ? 'border-[#6366F1] bg-[#6366F1]/10'
-              : 'border-white/10 bg-[#1E1E28] hover:border-white/20 hover:bg-[#282836]'
+              ? 'border-indigo-500 bg-indigo-50/50 dark:bg-indigo-950/30'
+              : 'border-stone-300 dark:border-stone-700 hover:border-stone-400 bg-stone-50/50 dark:bg-stone-950/40'
           }`}
         >
           <input
             ref={fileInputRef}
             type="file"
-            accept={AUDIO_FILE_ACCEPT_ATTR}
+            accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
@@ -116,26 +104,26 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
             }}
           />
 
-          <FileAudio className="w-10 h-10 mx-auto text-[#22D3EE] mb-3" />
-          <p className="text-[16px] font-bold text-[#F4F4F8]">
-            Click to browse or drag &amp; drop audio here
+          <FileAudio className="w-10 h-10 mx-auto text-indigo-500/80 mb-3" />
+          <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">
+            Click to browse or drag & drop audio here
           </p>
-          <p className="text-[14px] text-[#A1A1B5] mt-1">
-            Supports MP3, MPEG, MPG, MPGA, WAV, M4A, AAC, WEBM, OGG, OPUS, and FLAC (up to 45MB)
+          <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
+            Supports MP3, WAV, M4A, WEBM, and OGG (up to 45MB)
           </p>
         </div>
 
         {/* Selected file preview */}
         {selectedFile && (
-          <div className="mt-4 p-4 rounded-[16px] bg-[#34D399]/10 border border-[#34D399]/30 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 overflow-hidden">
-              <CheckCircle2 className="w-5 h-5 text-[#34D399] shrink-0" />
+          <div className="mt-4 p-3.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between">
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
               <div className="overflow-hidden text-left">
-                <p className="text-[14px] font-bold text-[#F4F4F8] truncate">
+                <p className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
                   {selectedFile.name}
                 </p>
-                <p className="text-[14px] text-[#34D399] tabular-nums">
-                  {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB — Ready
+                <p className="text-[11px] text-stone-500">
+                  {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
                 </p>
               </div>
             </div>
@@ -145,7 +133,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
                 e.stopPropagation();
                 setSelectedFile(null);
               }}
-              className="ds-btn-secondary px-4 text-[14px]"
+              className="text-xs text-stone-500 hover:text-stone-800 dark:hover:text-stone-200 px-2 py-1"
             >
               Change
             </button>
@@ -154,8 +142,8 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
 
         {/* Error message */}
         {error && (
-          <div className="mt-4 flex items-center gap-2 p-4 rounded-[16px] bg-[#FB7185]/10 text-[#FB7185] text-[14px] font-medium border border-[#FB7185]/30">
-            <AlertCircle className="w-4 h-4 shrink-0 text-[#FB7185]" />
+          <div className="mt-3 flex items-center gap-2 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 text-xs border border-rose-200 dark:border-rose-900">
+            <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
@@ -165,7 +153,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="ds-btn-secondary px-5 text-[14px]"
+            className="px-4 py-2.5 rounded-full text-xs font-semibold text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
           >
             Cancel
           </button>
@@ -173,7 +161,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
             type="button"
             disabled={!selectedFile}
             onClick={handleConfirm}
-            className="ds-btn-primary px-6 text-[14px]"
+            className="px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-transform active:scale-95"
           >
             Analyse Recording
           </button>

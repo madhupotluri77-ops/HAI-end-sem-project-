@@ -1,9 +1,11 @@
-import express, { Request, Response } from 'express';
+import express from 'express';
+import type { Request, Response } from 'express';
 import dotenv from 'dotenv';
 import path from 'path';
+import crypto from 'crypto';
+import fs from 'fs/promises';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
-import { resolveGeminiAudioMimeType } from './src/utils/audioMime';
 
 dotenv.config();
 
@@ -13,12 +15,166 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-const PRIMARY_MODEL = 'gemini-4-hydrogen';
-const FALLBACK_MODEL = 'gemini-3.5-flash-lite';
-
 // Generous body limit for audio uploads/recordings
 app.use(express.json({ limit: '60mb' }));
 app.use(express.urlencoded({ extended: true, limit: '60mb' }));
+
+// Session signing key (never hardcoded; fallback to ephemeral runtime secret)
+const SESSION_SECRET =
+  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+
+const DATA_DIR = path.resolve(__dirname, 'data');
+const STORE_PATH = path.resolve(DATA_DIR, 'speaksharp-store.json');
+
+interface StoredAttemptRecord {
+  id: string;
+  studentSessionId: string;
+  participantId: string;
+  group: 'Coach' | 'Practice alone';
+  attemptNumber: number;
+  timestamp: number;
+  talkTypeId: 'pitch' | 'viva' | 'presentation';
+  targetDurationSeconds?: number;
+  audioDuration: number;
+  transcript: string;
+  wordCount: number;
+  metrics: Record<string, any>;
+  overallScore: number;
+  weakestMetricIds: [string, string];
+  topCoachingTips: any[];
+  pauses: any[];
+  longestPauseSeconds: number;
+  totalLongPauses: number;
+  averagePauseSeconds?: number;
+  naturalPausesCount?: number;
+  warningPausesCount?: number;
+  longPausesOver3sCount?: number;
+  fillersCount: number;
+  fillersPerMinute: number;
+  fillerList: any[];
+  repetitionsCount: number;
+  repetitionList: string[];
+  falseStartsCount?: number;
+  falseStartList?: string[];
+  repeatedPhrasesCount?: number;
+  repeatedPhraseList?: any[];
+  intentionalRepetitionsCount?: number;
+  repetitionPercentage?: number;
+  repeatedWordStats: any[];
+  vocalDynamicScore: number;
+  pitchVariationHz: number;
+  pitchVariationScore?: number;
+  loudnessVariationScore?: number;
+  vocalEmphasisScore?: number;
+  waveformPeaks: number[];
+  highlightSpans: any[];
+  clarityAnalysis?: any;
+  personalizedFeedback?: any;
+  questionnaire?: {
+    feedbackClear: number | null;
+    feedbackUseful: number | null;
+    feelMoreConfident: number | null;
+    submittedAt?: number;
+  };
+  isDemo?: boolean;
+}
+
+interface SpeakSharpStore {
+  attempts: StoredAttemptRecord[];
+}
+
+let writeQueue: Promise<void> = Promise.resolve();
+
+async function readStore(): Promise<SpeakSharpStore> {
+  try {
+    const raw = await fs.readFile(STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      attempts: Array.isArray(parsed?.attempts) ? parsed.attempts : [],
+    };
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') {
+      return { attempts: [] };
+    }
+    console.warn('Could not read store, initializing fresh store:', err?.message);
+    return { attempts: [] };
+  }
+}
+
+async function writeStore(store: SpeakSharpStore): Promise<void> {
+  const op = writeQueue.then(async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const tmpPath = `${STORE_PATH}.${crypto.randomUUID()}.tmp`;
+    await fs.writeFile(tmpPath, JSON.stringify(store, null, 2), 'utf8');
+    await fs.rename(tmpPath, STORE_PATH);
+  });
+  writeQueue = op.catch(() => {});
+  return op;
+}
+
+interface TokenPayload {
+  role: 'creator' | 'student';
+  sid?: string;
+  pid?: string;
+  exp: number;
+}
+
+function signToken(payload: TokenPayload): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyToken(token: string): TokenPayload | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encoded, sig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encoded)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as TokenPayload;
+    if (!parsed || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) {
+      return null;
+    }
+    if (parsed.role !== 'creator' && parsed.role !== 'student') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function getBearerPayload(req: Request): TokenPayload | null {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  return verifyToken(token);
+}
+
+function stripInternalAttemptFields(record: StoredAttemptRecord) {
+  const { studentSessionId: _sid, ...publicAttempt } = record;
+  return publicAttempt;
+}
+
+function sanitizeParticipantId(raw: unknown): string {
+  if (typeof raw !== 'string') return 'Unassigned';
+  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 64);
+  return cleaned || 'Unassigned';
+}
 
 // Shared server-side Gemini client
 const getAiClient = () => {
@@ -36,134 +192,13 @@ const getAiClient = () => {
   });
 };
 
-interface TranscriptWord {
-  word: string;
-  start: number;
-  end: number;
-}
-
-function parseWordsResponse(rawText: string): TranscriptWord[] {
-  const cleaned = rawText
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  const parsed = JSON.parse(cleaned);
-  const items = Array.isArray(parsed)
-    ? parsed
-    : Array.isArray(parsed?.words)
-      ? parsed.words
-      : null;
-
-  if (!items) {
-    throw new Error('Transcription response was not a JSON array of words');
-  }
-
-  const normalized: TranscriptWord[] = [];
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
-    const word = String(item.word ?? '').trim();
-    const start = Number(item.start);
-    const end = Number(item.end);
-    if (!word || !Number.isFinite(start) || !Number.isFinite(end)) continue;
-    const safeStart = Math.max(0, Number(start.toFixed(3)));
-    const safeEnd = Math.max(safeStart, Number(end.toFixed(3)));
-    const rawConf = item.confidence !== undefined ? Number(item.confidence) : NaN;
-    normalized.push({
-      word,
-      start: safeStart,
-      end: safeEnd,
-      ...(Number.isFinite(rawConf) && rawConf >= 0 ? { confidence: rawConf } : {}),
-    });
-  }
-
-  return normalized;
-}
-
-const TRANSCRIBE_RETRY_DELAYS_MS = [2000, 5000, 10000]; // 2s, 5s, 10s
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function getErrorStatusCode(err: any): number {
-  const candidates = [err?.status, err?.code, err?.httpStatus, err?.response?.status];
-  for (const c of candidates) {
-    const num = Number(c);
-    if (Number.isInteger(num) && num >= 400 && num < 600) {
-      return num;
-    }
-  }
-  const msg = String(err?.message || '');
-  if (/\b404\b|NOT_FOUND|not found|not supported for generateContent/i.test(msg)) return 404;
-  if (/\b503\b|UNAVAILABLE|Service Unavailable|overloaded/i.test(msg)) return 503;
-  if (/\b429\b|RESOURCE_EXHAUSTED|Too Many Requests|rate limit/i.test(msg)) return 429;
-  return 500;
-}
-
-function isRetryableBusyError(err: any): boolean {
-  const status = getErrorStatusCode(err);
-  return status === 503 || status === 429;
-}
-
-function isModelNotFoundError(err: any): boolean {
-  return getErrorStatusCode(err) === 404;
-}
-
-async function generateContentWith404Fallback(
-  ai: GoogleGenAI,
-  requestParams: Omit<Parameters<GoogleGenAI['models']['generateContent']>[0], 'model'>
-) {
-  const models = [PRIMARY_MODEL, FALLBACK_MODEL];
-  let lastErr: any = null;
-
-  for (let i = 0; i < models.length; i++) {
-    const modelName = models[i];
-    try {
-      return await ai.models.generateContent({
-        ...requestParams,
-        model: modelName,
-      });
-    } catch (err: any) {
-      lastErr = err;
-      if (isModelNotFoundError(err) && i < models.length - 1) {
-        console.warn(`${modelName} returned 404, skipping to ${models[i + 1]}...`);
-        continue;
-      }
-      throw err;
-    }
-  }
-
-  throw lastErr;
-}
-
 /**
  * Endpoint: POST /api/transcribe
- * Transcribes audio verbatim as a JSON array of { word, start, end } objects.
- * Retries 503/429 up to 3 times (2s, 5s, 10s), skips straight to FALLBACK_MODEL on 404,
- * and falls back to FALLBACK_MODEL if retries fail.
- * Streams live retry status messages when SSE (`stream: true`) is requested.
+ * Transcribes audio verbatim, strictly preserving fillers, false starts, and repetitions
  */
 app.post('/api/transcribe', async (req: Request, res: Response) => {
-  const wantsStream =
-    Boolean(req.body?.stream) || Boolean(req.headers.accept?.includes('text/event-stream'));
-
-  const sendSse = (payload: Record<string, unknown>) => {
-    if (wantsStream && !res.writableEnded) {
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
-    }
-  };
-
-  let clientClosed = false;
-  res.on('close', () => {
-    if (!res.writableEnded) {
-      clientClosed = true;
-    }
-  });
-
   try {
-    const { audioBase64, mimeType = 'audio/webm', fileName, customFillers = [] } = req.body;
+    const { audioBase64, mimeType = 'audio/webm' } = req.body;
 
     if (!audioBase64) {
       return res.status(400).json({ error: 'No audio data provided' });
@@ -176,16 +211,7 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       });
     }
 
-    if (wantsStream) {
-      res.setHeader('Content-Type', 'text/event-stream');
-      res.setHeader('Cache-Control', 'no-cache');
-      res.setHeader('Connection', 'keep-alive');
-      res.setHeader('X-Accel-Buffering', 'no');
-      res.flushHeaders?.();
-    }
-
-    // Standardize mimeType (maps .mpeg, .mpg, .mpga, .mp3 -> audio/mpeg)
-    const cleanMime = resolveGeminiAudioMimeType(mimeType, fileName);
+    const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
 
     const audioPart = {
       inlineData: {
@@ -194,154 +220,149 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       },
     };
 
-    const sanitizedCustomFillers: string[] = Array.isArray(customFillers)
-      ? customFillers
-          .map((w) => String(w || '').trim())
-          .filter((w) => w.length > 0 && w.length <= 40)
-          .slice(0, 30)
-      : [];
-
-    const customFillersPromptLine =
-      sanitizedCustomFillers.length > 0
-        ? `\n- Also preserve these speaker-specific filler words/phrases verbatim if uttered: ${sanitizedCustomFillers.map((w) => `"${w}"`).join(', ')}.`
-        : '';
-
-    const promptText = `Transcribe this speech recording VERBATIM in English as a JSON array of word objects with timestamps.
+    const promptText = `Transcribe this speech recording VERBATIM in English.
 CRITICAL SPEECH COACHING INSTRUCTIONS:
-- Return ONLY a JSON array where each element represents one spoken word in chronological order with:
-  - "word": the exact spoken word (string)
-  - "start": start time of the word in seconds (number)
-  - "end": end time of the word in seconds (number)
-- You MUST preserve all hesitation sounds, fillers, and stammers as separate word entries exactly as uttered, including:
-  "um", "uh", "er", "ah", "like", "you", "know", "basically", "actually", "literally", "kind", "of", "sort", "i", "mean", "so", "yeah", "right", "matlab".${customFillersPromptLine}
-- You MUST preserve all immediate repeated words or phrases as separate entries in order (e.g., "and", "and", "we", "need", "we", "need").
+- You are producing a verbatim transcript for a public speaking coach.
+- You MUST preserve all hesitation sounds, fillers, and stammers exactly as uttered, including:
+  "um", "uh", "er", "ah", "like", "you know", "basically", "actually", "literally", "kind of", "sort of", "i mean", "so yeah", "right".
+- You MUST preserve all immediate repeated words, false starts, or stammers (e.g. "and and", "we need we need", "I think, I think", "th-that").
 - Do NOT clean up, fix grammar, censor, or omit any spoken word or filler sound.
-- Ensure "start" and "end" timestamps (in seconds) accurately reflect when each word begins and ends, including silent pauses between words.`;
+- Return ONLY the exact verbatim transcript as plain text.`;
 
-    const wordArraySchema = {
-      type: Type.ARRAY,
-      description: 'Chronological array of every spoken word in the audio with start and end times in seconds.',
-      items: {
-        type: Type.OBJECT,
-        properties: {
-          word: {
-            type: Type.STRING,
-            description: 'Exact spoken word verbatim.',
-          },
-          start: {
-            type: Type.NUMBER,
-            description: 'Word start time in seconds.',
-          },
-          end: {
-            type: Type.NUMBER,
-            description: 'Word end time in seconds.',
-          },
-        },
-        required: ['word', 'start', 'end'],
-      },
-    };
-
-    const callTranscribeModel = async (modelName: string): Promise<TranscriptWord[]> => {
+    let transcript = '';
+    try {
       const response = await ai.models.generateContent({
-        model: modelName,
+        model: 'gemini-3.5-transcribe',
         contents: {
           parts: [audioPart, { text: promptText }],
         },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: wordArraySchema,
+      });
+      transcript = response.text || '';
+    } catch (modelErr: any) {
+      console.warn('gemini-3.5-transcribe attempt had an issue, falling back to gemini-4-hydrogen:', modelErr?.message);
+      const fallbackResponse = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [audioPart, { text: promptText }],
         },
       });
-      return parseWordsResponse(response.text || '[]');
-    };
-
-    let words: TranscriptWord[] | null = null;
-    let lastError: any = null;
-
-    // 1. Primary model call: on 404 skip immediately to FALLBACK_MODEL; on 503/429 retry up to 3 times (2s, 5s, 10s)
-    try {
-      words = await callTranscribeModel(PRIMARY_MODEL);
-    } catch (primaryErr: any) {
-      lastError = primaryErr;
-      if (isModelNotFoundError(primaryErr)) {
-        console.warn(`${PRIMARY_MODEL} returned 404, skipping directly to ${FALLBACK_MODEL}.`);
-      } else if (isRetryableBusyError(primaryErr)) {
-        for (let attempt = 1; attempt <= TRANSCRIBE_RETRY_DELAYS_MS.length; attempt++) {
-          if (clientClosed) {
-            return res.end();
-          }
-          const waitMs = TRANSCRIBE_RETRY_DELAYS_MS[attempt - 1];
-          const statusMsg = `Service is busy, retrying (attempt ${attempt} of ${TRANSCRIBE_RETRY_DELAYS_MS.length})...`;
-          console.warn(`${PRIMARY_MODEL} returned ${getErrorStatusCode(lastError)}. ${statusMsg}`);
-          sendSse({ type: 'status', message: statusMsg, attempt, totalAttempts: TRANSCRIBE_RETRY_DELAYS_MS.length });
-
-          await sleep(waitMs);
-          if (clientClosed) {
-            return res.end();
-          }
-
-          try {
-            words = await callTranscribeModel(PRIMARY_MODEL);
-            lastError = null;
-            break;
-          } catch (retryErr: any) {
-            lastError = retryErr;
-            if (isModelNotFoundError(retryErr) || !isRetryableBusyError(retryErr)) {
-              break;
-            }
-          }
-        }
-      }
+      transcript = fallbackResponse.text || '';
     }
 
-    // 2. Fallback model if primary returned 404 or failed after retries
-    if (words === null) {
-      if (clientClosed) {
-        return res.end();
-      }
-      const fallbackMsg = isModelNotFoundError(lastError)
-        ? `Primary model unavailable, trying fallback model (${FALLBACK_MODEL})...`
-        : `Primary model busy, trying fallback model (${FALLBACK_MODEL})...`;
-      console.warn(`${PRIMARY_MODEL} failed (${getErrorStatusCode(lastError)}), trying ${FALLBACK_MODEL}:`, lastError?.message);
-      sendSse({ type: 'status', message: fallbackMsg });
-
-      try {
-        words = await callTranscribeModel(FALLBACK_MODEL);
-        lastError = null;
-      } catch (fallbackErr: any) {
-        lastError = fallbackErr;
-        throw fallbackErr;
-      }
-    }
-
-    const transcript = words.map((w) => w.word).join(' ').trim();
-    if (wantsStream) {
-      sendSse({ type: 'result', words, transcript });
-      return res.end();
-    }
-    return res.json({ words, transcript });
+    return res.json({ transcript: transcript.trim() });
   } catch (error: any) {
     console.error('Transcription error:', error);
-    const statusCode = getErrorStatusCode(error);
-    const message =
-      error?.message || 'Failed to transcribe audio. Please try again or use the demo session.';
+    return res.status(500).json({
+      error: error?.message || 'Failed to transcribe audio. Please try again or use the demo session.',
+    });
+  }
+});
 
-    if (wantsStream && res.headersSent) {
-      sendSse({ type: 'error', status: statusCode, error: message });
-      return res.end();
+/**
+ * Endpoint: POST /api/analyze-clarity
+ * Evaluates pronunciation, articulation, and speech intelligibility directly from audio + transcript
+ */
+app.post('/api/analyze-clarity', async (req: Request, res: Response) => {
+  try {
+    const { audioBase64, mimeType = 'audio/webm', transcript } = req.body;
+
+    if (!audioBase64 || !transcript) {
+      return res.status(400).json({ error: 'Missing audioBase64 or transcript for clarity analysis' });
     }
-    return res.status(statusCode).json({ error: message });
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(500).json({
+        error: 'GEMINI_API_KEY is not configured on the server.',
+      });
+    }
+
+    const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
+    const audioPart = {
+      inlineData: {
+        mimeType: cleanMime,
+        data: audioBase64,
+      },
+    };
+
+    const systemInstruction = `You are a speech intelligibility and pronunciation coach evaluating a student presentation recording.
+Listen carefully to the audio alongside the verbatim transcript.
+Evaluate:
+1. "score": Integer 0-100 reflecting overall pronunciation clarity, consonant crispness, and intelligibility.
+2. "intelligibilityLabel": One of "Clear", "Mostly Clear", or "Needs Clarity".
+3. "summary": 1-2 specific, encouraging sentences describing how clearly the speaker articulated words in this recording.
+4. "unclearWords": Up to 6 words or short phrases actually present in the transcript that sounded rushed, slurred, mumbled, clipped, or mispronounced in the audio. Return an empty array [] if articulation was clean throughout. Never invent words that are not in the transcript.
+5. "suggestions": 2-3 concrete, practical articulation/pronunciation tips tailored to what you heard in this recording.`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: {
+        parts: [
+          audioPart,
+          {
+            text: `Verbatim transcript of this recording:\n"${transcript.slice(0, 4000)}"\n\nEvaluate pronunciation and speech intelligibility accurately.`,
+          },
+        ],
+      },
+      config: {
+        systemInstruction,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            score: { type: Type.INTEGER },
+            intelligibilityLabel: {
+              type: Type.STRING,
+              enum: ['Clear', 'Mostly Clear', 'Needs Clarity'],
+            },
+            summary: { type: Type.STRING },
+            unclearWords: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  word: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                  suggestion: { type: Type.STRING },
+                },
+                required: ['word', 'reason', 'suggestion'],
+              },
+            },
+            suggestions: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: ['score', 'intelligibilityLabel', 'summary', 'unclearWords', 'suggestions'],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    return res.json({
+      available: true,
+      score: typeof parsed.score === 'number' ? Math.max(0, Math.min(100, Math.round(parsed.score))) : undefined,
+      intelligibilityLabel: parsed.intelligibilityLabel || 'Mostly Clear',
+      summary: parsed.summary || '',
+      unclearWords: Array.isArray(parsed.unclearWords) ? parsed.unclearWords : [],
+      suggestions: Array.isArray(parsed.suggestions) ? parsed.suggestions : [],
+    });
+  } catch (error: any) {
+    console.error('Clarity analysis error:', error);
+    return res.status(500).json({
+      error: error?.message || 'Speech clarity analysis could not be completed.',
+    });
   }
 });
 
 /**
  * Endpoint: POST /api/coaching-tips
- * Generates 2 friendly, practical coaching tips for the two weakest metrics chosen in code.
- * Tells the model NOT to invent numbers.
+ * Generates 2 coaching tips for the weakest metrics AND personalized AI feedback
+ * (strongest areas, weakest areas, and 3 specific improvement suggestions grounded in the actual presentation).
  */
 app.post('/api/coaching-tips', async (req: Request, res: Response) => {
   try {
-    const { talkType, weakestMetrics, transcriptSnippet, coachingStyle = 'gentle' } = req.body;
+    const { talkType, targetDuration, weakestMetrics, allMetrics, transcript, transcriptSnippet } = req.body;
 
     if (!weakestMetrics || !Array.isArray(weakestMetrics) || weakestMetrics.length === 0) {
       return res.status(400).json({ error: 'Missing weakestMetrics array' });
@@ -354,52 +375,39 @@ app.post('/api/coaching-tips', async (req: Request, res: Response) => {
       });
     }
 
-    const styleInstructions: Record<string, { label: string; guidance: string }> = {
-      gentle: {
-        label: 'Gentle',
-        guidance:
-          'Use warm, supportive, confidence-building language. Normalize the slip, frame feedback gently, and phrase the cue in a calm, reassuring voice.',
-      },
-      direct: {
-        label: 'Direct',
-        guidance:
-          'Use crisp, blunt, no-fluff coaching language. Skip softening phrases and state exactly what went wrong and the exact physical correction in concise imperative sentences.',
-      },
-      exam_focused: {
-        label: 'Exam-focused',
-        guidance:
-          'Use formal, assessment-oriented language framed around how an examiner, grading rubric, or viva/pitch panel evaluates delivery, clarity, and time discipline.',
-      },
-    };
+    const fullTranscript = (transcript || transcriptSnippet || '').slice(0, 4000);
 
-    const resolvedStyle =
-      styleInstructions[String(coachingStyle)] || styleInstructions.gentle;
+    const systemInstruction = `You are a supportive, expert speech coach for students.
+You will be given:
+- The presentation format and target duration
+- Computed speech evaluation metrics (chosen strictly in code)
+- The verbatim transcript of the student's actual presentation
 
-    const systemInstruction = `You are an expert speech coach for university and school students.
-You will be provided with exactly TWO metrics that are furthest from their targets for a presentation practice run, plus a requested Coaching Style.
-For each of the two issues, generate:
-1. "issue": A crisp, plain-language title of the problem (e.g., "Rushed Pace", "High Filler Word Count", "Unplanned Long Pauses", "Presentation Overrun").
-2. "tip": ONE practical, actionable tip (1-2 sentences) with a concrete physical technique (e.g. taking a breath, grounding feet, pausing instead of saying "um", tapping notes).
-3. "goal": ONE realistic target for the very next attempt (e.g., "Aim for under 5 filler words" or "Pace yourself to finish within 2 minutes").
-
-COACHING STYLE (${resolvedStyle.label}):
-- ${resolvedStyle.guidance}
+Generate:
+1. "tips": Exactly 2 practical coaching tips corresponding to the 2 weakest metrics provided. Each has: "metricId", "issue", "tip" (concrete physical cue, 1-2 sentences), and "goal" (realistic target for the next run).
+2. "personalizedFeedback": Tailored strictly to THIS presentation's actual metrics and transcript content:
+   - "strongestAreas": Exactly 2 items ({ "area", "detail" }) highlighting what the speaker did best, citing actual metrics or moments from their transcript.
+   - "weakestAreas": Exactly 2 items ({ "area", "detail" }) highlighting the 2 weakest areas based on the metrics, referencing specific transcript moments where relevant.
+   - "suggestions": Exactly 3 specific, non-generic improvement suggestions ({ "title", "action", "impact" }) directly tied to this speech's content, phrasing, pacing, or structure.
 
 CRITICAL RULES:
-- Adjust ONLY the tone and wording to match the requested Coaching Style.
-- Never invent, alter, or recalculate numbers, scores, or targets—stay strictly faithful to the provided metrics.
-- Return strictly JSON matching the required schema.`;
+- Never invent numbers or contradict the provided metrics.
+- Never write generic advice like "practice more" or "be confident"—reference specific words, transitions, or metrics from this speech.
+- Return strictly JSON matching the schema.`;
 
     const prompt = `Talk Type: ${talkType || 'Presentation'}
-Coaching Style: ${resolvedStyle.label}
+Target Duration: ${targetDuration ? `${targetDuration}s` : 'Not specified'}
+
 Weakest Metrics (chosen in code):
 ${JSON.stringify(weakestMetrics, null, 2)}
 
-${transcriptSnippet ? `Brief Transcript Sample: "${transcriptSnippet.slice(0, 400)}..."` : ''}
+${allMetrics ? `All Evaluation Metrics:\n${JSON.stringify(allMetrics, null, 2)}\n` : ''}
+${fullTranscript ? `Actual Presentation Transcript:\n"${fullTranscript}"` : ''}
 
-Provide coaching tips for these two metrics using the ${resolvedStyle.label} coaching style.`;
+Generate the 2 targeted coaching tips and the personalized feedback summary.`;
 
-    const response = await generateContentWith404Fallback(ai, {
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
       contents: prompt,
       config: {
         systemInstruction,
@@ -409,7 +417,6 @@ Provide coaching tips for these two metrics using the ${resolvedStyle.label} coa
           properties: {
             tips: {
               type: Type.ARRAY,
-              description: 'Exactly 2 coaching tips corresponding to the weakest metrics.',
               items: {
                 type: Type.OBJECT,
                 properties: {
@@ -418,11 +425,51 @@ Provide coaching tips for these two metrics using the ${resolvedStyle.label} coa
                   tip: { type: Type.STRING },
                   goal: { type: Type.STRING },
                 },
-                required: ['metricId', 'issue', 'tip', 'goal'],
+                required: ['issue', 'tip', 'goal'],
               },
             },
+            personalizedFeedback: {
+              type: Type.OBJECT,
+              properties: {
+                strongestAreas: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      area: { type: Type.STRING },
+                      detail: { type: Type.STRING },
+                    },
+                    required: ['area', 'detail'],
+                  },
+                },
+                weakestAreas: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      area: { type: Type.STRING },
+                      detail: { type: Type.STRING },
+                    },
+                    required: ['area', 'detail'],
+                  },
+                },
+                suggestions: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      action: { type: Type.STRING },
+                      impact: { type: Type.STRING },
+                    },
+                    required: ['title', 'action', 'impact'],
+                  },
+                },
+              },
+              required: ['strongestAreas', 'weakestAreas', 'suggestions'],
+            },
           },
-          required: ['tips'],
+          required: ['tips', 'personalizedFeedback'],
         },
       },
     });
@@ -437,322 +484,263 @@ Provide coaching tips for these two metrics using the ${resolvedStyle.label} coa
   }
 });
 
-/**
- * Endpoint: POST /api/ask-coach
- * Grounded Q&A over current run metrics, word timestamps array, and previous run metrics.
- */
-app.post('/api/ask-coach', async (req: Request, res: Response) => {
+// ============================================================================
+// Creator Student-Wise Dashboard Endpoints
+// ============================================================================
+
+app.get('/api/creator/records', async (_req: Request, res: Response) => {
   try {
-    const {
-      question,
-      currentRunMetrics,
-      words = [],
-      previousRunMetrics = null,
-      history = [],
-    } = req.body;
+    const store = await readStore();
+    const grouped = new Map<string, StoredAttemptRecord[]>();
 
-    const trimmedQuestion = String(question || '').trim();
-    if (!trimmedQuestion) {
-      return res.status(400).json({ error: 'Please enter a question for your coach.' });
-    }
-    if (!currentRunMetrics) {
-      return res.status(400).json({ error: 'Missing current run metrics context.' });
+    for (const attempt of store.attempts) {
+      const pid = sanitizeParticipantId(attempt.participantId);
+      const list = grouped.get(pid) || [];
+      list.push(attempt);
+      grouped.set(pid, list);
     }
 
-    const ai = getAiClient();
-    if (!ai) {
-      return res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server.',
-      });
-    }
+    const students = Array.from(grouped.entries()).map(([participantId, list]) => {
+      const sorted = [...list].sort((a, b) => a.timestamp - b.timestamp);
+      const first = sorted[0];
+      const latest = sorted[sorted.length - 1];
+      const scores = sorted.map((a) => Number(a.overallScore) || 0);
+      const bestScore = Math.max(...scores);
+      const averageScore = Math.round(scores.reduce((sum, s) => sum + s, 0) / scores.length);
 
-    const systemInstruction = `You are SpeakSharp's grounded speech coach answering a student's question about their speech recording.
-CRITICAL GROUNDING & STYLE RULES:
-- Answer ONLY from the provided data (current run's computed metrics, the word array with start/end timestamps in seconds, and the previous run's metrics if provided).
-- Cite specific times (e.g. "at 42.0s" or "18.2s–20.4s") or exact words and numbers from the provided data.
-- Keep your reply strictly UNDER 80 words.
-- If the provided data does not support an answer (e.g., questions about body language, eye contact, slide layout, audience reaction, or a previous run when none is provided), say "I can't tell from this recording" and do not guess or invent facts.`;
-
-    const safeHistory = Array.isArray(history)
-      ? history
-          .slice(-6)
-          .map((m: any) => `${m?.role === 'assistant' ? 'Coach' : 'Student'}: ${String(m?.content || '').trim()}`)
-          .join('\n')
-      : '';
-
-    const contextPayload = {
-      currentRunMetrics,
-      wordsWithTimestamps: Array.isArray(words) ? words : [],
-      previousRunMetrics,
-    };
-
-    const prompt = `SPEECH RUN DATA (SOURCE OF TRUTH):
-${JSON.stringify(contextPayload)}
-
-${safeHistory ? `RECENT CONVERSATION:\n${safeHistory}\n\n` : ''}STUDENT QUESTION:
-${trimmedQuestion}`;
-
-    const response = await generateContentWith404Fallback(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction,
-      },
+      return {
+        participantId,
+        group: latest.group || 'Coach',
+        attemptCount: sorted.length,
+        latestScore: latest.overallScore,
+        bestScore,
+        averageScore,
+        firstScore: first.overallScore,
+        scoreDelta: latest.overallScore - first.overallScore,
+        latestTimestamp: latest.timestamp,
+        attempts: sorted.map(stripInternalAttemptFields),
+      };
     });
 
-    const answer = (response.text || '').trim() || "I can't tell from this recording.";
-    return res.json({ answer });
+    students.sort((a, b) => b.latestTimestamp - a.latestTimestamp);
+    return res.json({ students });
   } catch (error: any) {
-    console.error('Ask coach error:', error);
-    const statusCode = getErrorStatusCode(error);
-    return res.status(statusCode).json({
-      error: error?.message || 'Failed to get an answer from your coach.',
-    });
+    console.error('Creator records fetch error:', error);
+    return res.status(500).json({ error: 'Failed to load student records.' });
   }
 });
 
-/**
- * Endpoint: POST /api/section-insight
- * Explains what happened in a user-selected timeline slice using ONLY that section's words, timestamps, and stats.
- * Strictly under 60 words, citing specific words or times, or saying "I can't tell from this recording".
- */
-app.post('/api/section-insight', async (req: Request, res: Response) => {
+app.delete('/api/creator/students/:participantId', async (req: Request, res: Response) => {
   try {
-    const {
-      startSeconds,
-      endSeconds,
-      sectionTranscript = '',
-      words = [],
-      stats,
-    } = req.body;
+    const targetPid = sanitizeParticipantId(decodeURIComponent(String(req.params.participantId || '')));
+    const store = await readStore();
+    const beforeCount = store.attempts.length;
+    store.attempts = store.attempts.filter(
+      (a) => sanitizeParticipantId(a.participantId) !== targetPid
+    );
+    await writeStore(store);
+    return res.json({ removedCount: beforeCount - store.attempts.length });
+  } catch (error: any) {
+    console.error('Creator delete student error:', error);
+    return res.status(500).json({ error: 'Failed to remove student records.' });
+  }
+});
 
-    if (!stats || typeof startSeconds !== 'number' || typeof endSeconds !== 'number') {
-      return res.status(400).json({ error: 'Missing section range or stats.' });
+// ============================================================================
+// Student Session & Strictly Scoped Attempt Endpoints
+// ============================================================================
+
+app.post('/api/student/session', (req: Request, res: Response) => {
+  const pid = sanitizeParticipantId(req.body?.participantId);
+  const sid = crypto.randomUUID();
+  const token = signToken({
+    role: 'student',
+    sid,
+    pid,
+    exp: Date.now() + 24 * 60 * 60 * 1000,
+  });
+  return res.json({ token, participantId: pid });
+});
+
+app.get('/api/student/attempts', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
+  try {
+    const store = await readStore();
+    const ownAttempts = store.attempts
+      .filter((a) => a.studentSessionId === payload.sid)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map(stripInternalAttemptFields);
+
+    return res.json({ attempts: ownAttempts });
+  } catch (error: any) {
+    console.error('Student attempts fetch error:', error);
+    return res.status(500).json({ error: 'Failed to load your attempts.' });
+  }
+});
+
+app.post('/api/attempts', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object') {
+      return res.status(400).json({ error: 'Invalid attempt payload.' });
     }
 
-    const ai = getAiClient();
-    if (!ai) {
-      return res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server.',
-      });
-    }
+    const participantId = sanitizeParticipantId(body.participantId || payload.pid);
+    const group: 'Coach' | 'Practice alone' =
+      body.group === 'Practice alone' ? 'Practice alone' : 'Coach';
+    const talkTypeId: 'pitch' | 'viva' | 'presentation' =
+      body.talkTypeId === 'viva' || body.talkTypeId === 'presentation'
+        ? body.talkTypeId
+        : 'pitch';
 
-    const systemInstruction = `You are SpeakSharp's grounded speech coach analyzing ONLY ONE selected section of a speech recording.
-CRITICAL GROUNDING & LENGTH RULES:
-- Use ONLY the provided section's words, timestamps (in seconds), and computed stats.
-- Answer strictly in UNDER 60 words (aim for 30-55 words).
-- Cite specific words and/or timestamps from this section (e.g., "um" at 18.4s, 2.3s pause from 21.0s to 23.3s, or 175 WPM).
-- Do NOT invent external causes, body language, audience reaction, or events outside this section.
-- If the provided words, timestamps, and stats do not support an explanation (for example, zero words and zero pauses, or missing data), say "I can't tell from this recording."`;
+    const store = await readStore();
 
-    const safeWords = Array.isArray(words)
-      ? words.slice(0, 220).map((w: any) => ({
-          word: String(w?.word ?? ''),
-          start: Number(w?.start ?? 0),
-          end: Number(w?.end ?? 0),
-        }))
-      : [];
+    // Compute per-student attempt number cleanly if non-demo
+    const existingForStudent = store.attempts.filter(
+      (a) => sanitizeParticipantId(a.participantId) === participantId && !a.isDemo
+    ).length;
 
-    const payload = {
-      sectionRangeSeconds: {
-        start: Number(startSeconds.toFixed(1)),
-        end: Number(endSeconds.toFixed(1)),
-        duration: Number(Math.max(0, endSeconds - startSeconds).toFixed(1)),
-      },
-      sectionTranscript: String(sectionTranscript || '').slice(0, 1500),
-      sectionStats: stats,
-      wordsWithTimestamps: safeWords,
+    const recordId =
+      typeof body.id === 'string' && body.id.trim().length > 0
+        ? body.id.trim().slice(0, 80)
+        : `attempt-${crypto.randomUUID()}`;
+
+    const sanitizedRecord: StoredAttemptRecord = {
+      id: recordId,
+      studentSessionId: payload.sid,
+      participantId,
+      group,
+      attemptNumber:
+        typeof body.attemptNumber === 'number' && body.isDemo
+          ? body.attemptNumber
+          : existingForStudent + 1,
+      timestamp: typeof body.timestamp === 'number' ? body.timestamp : Date.now(),
+      talkTypeId,
+      targetDurationSeconds:
+        typeof body.targetDurationSeconds === 'number' ? body.targetDurationSeconds : undefined,
+      audioDuration: Number(body.audioDuration) || 0,
+      transcript: typeof body.transcript === 'string' ? body.transcript.slice(0, 30000) : '',
+      wordCount: Number(body.wordCount) || 0,
+      metrics: body.metrics && typeof body.metrics === 'object' ? body.metrics : {},
+      overallScore: Math.max(0, Math.min(100, Math.round(Number(body.overallScore) || 0))),
+      weakestMetricIds: Array.isArray(body.weakestMetricIds)
+        ? [String(body.weakestMetricIds[0] || ''), String(body.weakestMetricIds[1] || '')]
+        : ['fillers', 'pauses'],
+      topCoachingTips: Array.isArray(body.topCoachingTips) ? body.topCoachingTips.slice(0, 4) : [],
+      pauses: Array.isArray(body.pauses) ? body.pauses.slice(0, 200) : [],
+      longestPauseSeconds: Number(body.longestPauseSeconds) || 0,
+      totalLongPauses: Number(body.totalLongPauses) || 0,
+      averagePauseSeconds:
+        typeof body.averagePauseSeconds === 'number' ? body.averagePauseSeconds : undefined,
+      naturalPausesCount:
+        typeof body.naturalPausesCount === 'number' ? body.naturalPausesCount : undefined,
+      warningPausesCount:
+        typeof body.warningPausesCount === 'number' ? body.warningPausesCount : undefined,
+      longPausesOver3sCount:
+        typeof body.longPausesOver3sCount === 'number' ? body.longPausesOver3sCount : undefined,
+      fillersCount: Number(body.fillersCount) || 0,
+      fillersPerMinute: Number(body.fillersPerMinute) || 0,
+      fillerList: Array.isArray(body.fillerList) ? body.fillerList.slice(0, 100) : [],
+      repetitionsCount: Number(body.repetitionsCount) || 0,
+      repetitionList: Array.isArray(body.repetitionList) ? body.repetitionList.slice(0, 100) : [],
+      falseStartsCount:
+        typeof body.falseStartsCount === 'number' ? body.falseStartsCount : undefined,
+      falseStartList: Array.isArray(body.falseStartList) ? body.falseStartList.slice(0, 100) : undefined,
+      repeatedPhrasesCount:
+        typeof body.repeatedPhrasesCount === 'number' ? body.repeatedPhrasesCount : undefined,
+      repeatedPhraseList: Array.isArray(body.repeatedPhraseList)
+        ? body.repeatedPhraseList.slice(0, 100)
+        : undefined,
+      intentionalRepetitionsCount:
+        typeof body.intentionalRepetitionsCount === 'number'
+          ? body.intentionalRepetitionsCount
+          : undefined,
+      repetitionPercentage:
+        typeof body.repetitionPercentage === 'number' ? body.repetitionPercentage : undefined,
+      repeatedWordStats: Array.isArray(body.repeatedWordStats)
+        ? body.repeatedWordStats.slice(0, 100)
+        : [],
+      vocalDynamicScore: Number(body.vocalDynamicScore) || 0,
+      pitchVariationHz: Number(body.pitchVariationHz) || 0,
+      pitchVariationScore:
+        typeof body.pitchVariationScore === 'number' ? body.pitchVariationScore : undefined,
+      loudnessVariationScore:
+        typeof body.loudnessVariationScore === 'number' ? body.loudnessVariationScore : undefined,
+      vocalEmphasisScore:
+        typeof body.vocalEmphasisScore === 'number' ? body.vocalEmphasisScore : undefined,
+      waveformPeaks: Array.isArray(body.waveformPeaks)
+        ? body.waveformPeaks.slice(0, 200).map((n: unknown) => Number(n) || 0)
+        : [],
+      highlightSpans: Array.isArray(body.highlightSpans) ? body.highlightSpans.slice(0, 500) : [],
+      clarityAnalysis: body.clarityAnalysis,
+      personalizedFeedback: body.personalizedFeedback,
+      questionnaire: body.questionnaire,
+      isDemo: Boolean(body.isDemo),
     };
 
-    const prompt = `SELECTED SECTION DATA (ONLY SOURCE OF TRUTH):
-${JSON.stringify(payload)}
-
-Explain briefly what happened in this section (under 60 words, citing specific words or timestamps, or say "I can't tell from this recording").`;
-
-    const response = await generateContentWith404Fallback(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction,
-      },
-    });
-
-    let answer = (response.text || '').trim();
-    if (!answer) {
-      answer = "I can't tell from this recording.";
+    const existingIdx = store.attempts.findIndex(
+      (a) => a.id === recordId && a.studentSessionId === payload.sid
+    );
+    if (existingIdx >= 0) {
+      store.attempts[existingIdx] = sanitizedRecord;
     } else {
-      const wordTokens = answer.split(/\s+/).filter(Boolean);
-      if (wordTokens.length > 59) {
-        answer = `${wordTokens.slice(0, 58).join(' ').replace(/[.,;:!?-]+$/, '')}.`;
-      }
+      store.attempts.push(sanitizedRecord);
     }
 
-    return res.json({ answer });
+    await writeStore(store);
+    return res.status(201).json({ attempt: stripInternalAttemptFields(sanitizedRecord) });
   } catch (error: any) {
-    console.error('Section insight error:', error);
-    const statusCode = getErrorStatusCode(error);
-    return res.status(statusCode).json({
-      error: error?.message || 'Failed to analyze this section.',
-    });
+    console.error('Save attempt error:', error);
+    return res.status(500).json({ error: 'Failed to save attempt.' });
   }
 });
 
-/**
- * Endpoint: POST /api/comment-reply
- * Grounded Q&A for a margin comment thread with Gemini, strictly under 60 words,
- * citing specific words or times, and saying "I can't tell from this recording" when unsure.
- */
-app.post('/api/comment-reply', async (req: Request, res: Response) => {
+app.patch('/api/attempts/:id/questionnaire', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
   try {
-    const {
-      question,
-      threadObservation,
-      timestampSeconds,
-      words = [],
-      stats,
-      maxWords: rawMaxWords,
-    } = req.body;
-    const trimmed = String(question || '').trim();
-    if (!trimmed) {
-      return res.status(400).json({ error: 'Please enter a reply or question.' });
+    const attemptId = String(req.params.id || '').trim();
+    const store = await readStore();
+    const idx = store.attempts.findIndex((a) => a.id === attemptId);
+
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Attempt not found.' });
+    }
+    if (store.attempts[idx].studentSessionId !== payload.sid) {
+      return res.status(403).json({ error: 'You can only update your own attempt.' });
     }
 
-    const ai = getAiClient();
-    if (!ai) {
-      return res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server.',
-      });
-    }
-
-    const maxWords = Number(rawMaxWords) === 40 ? 40 : 60;
-    const aimRange = maxWords === 40 ? '12-32' : '25-50';
-
-    const systemInstruction = `You are SpeakSharp's grounded speech coach answering a student's question about one specific speech moment (${threadObservation} at ${timestampSeconds}s).
-CRITICAL GROUNDING & LENGTH RULES:
-- Use ONLY the provided moment's words, timestamps (in seconds), and stats.
-- Answer strictly in UNDER ${maxWords} words (aim for ${aimRange} words).
-- Cite specific words and/or timestamps from this moment when helpful.
-- If the provided data does not support an answer, say "I can't tell from this recording."`;
-
-    const safeWords = Array.isArray(words)
-      ? words.slice(0, 100).map((w: any) => ({
-          word: String(w?.word ?? ''),
-          start: Number(w?.start ?? 0),
-          end: Number(w?.end ?? 0),
-        }))
-      : [];
-
-    const payload = {
-      timestampSeconds: Number(Number(timestampSeconds || 0).toFixed(1)),
-      observation: String(threadObservation || ''),
-      wordsWithTimestamps: safeWords,
-      momentStats: stats || {},
+    const validateRating = (val: unknown): number | null => {
+      if (val === null || val === undefined || val === '') return null;
+      const num = Number(val);
+      if (Number.isInteger(num) && num >= 1 && num <= 5) return num;
+      return null;
     };
 
-    const prompt = `COMMENT MOMENT (SOURCE OF TRUTH):
-${JSON.stringify(payload)}
+    store.attempts[idx].questionnaire = {
+      feedbackClear: validateRating(req.body?.feedbackClear),
+      feedbackUseful: validateRating(req.body?.feedbackUseful),
+      feelMoreConfident: validateRating(req.body?.feelMoreConfident),
+      submittedAt: Date.now(),
+    };
 
-STUDENT QUESTION:
-${trimmed}`;
-
-    const response = await generateContentWith404Fallback(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction,
-      },
-    });
-
-    let answer = (response.text || '').trim();
-    if (!answer) {
-      answer = "I can't tell from this recording.";
-    } else {
-      const wordTokens = answer.split(/\s+/).filter(Boolean);
-      const maxAllowed = maxWords - 1;
-      if (wordTokens.length > maxAllowed) {
-        answer = `${wordTokens
-          .slice(0, maxAllowed - 1)
-          .join(' ')
-          .replace(/[.,;:!?-]+$/, '')}.`;
-      }
-    }
-
-    return res.json({ answer });
+    await writeStore(store);
+    return res.json({ attempt: stripInternalAttemptFields(store.attempts[idx]) });
   } catch (error: any) {
-    console.error('Comment reply error:', error);
-    const statusCode = getErrorStatusCode(error);
-    return res.status(statusCode).json({
-      error: error?.message || 'Failed to get coach reply.',
-    });
-  }
-});
-
-/**
- * Endpoint: POST /api/wrapped-captions
- * Generates 5 concise one-line editorial captions for "Your Talk, Wrapped" strictly from code-computed metrics.
- */
-app.post('/api/wrapped-captions', async (req: Request, res: Response) => {
-  try {
-    const { stats } = req.body;
-    if (!stats || typeof stats !== 'object') {
-      return res.status(400).json({ error: 'Missing wrapped stats payload.' });
-    }
-
-    const ai = getAiClient();
-    if (!ai) {
-      return res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server.',
-      });
-    }
-
-    const systemInstruction = `You write 5 crisp one-line captions for a student's speech practice recap called "Your Talk, Wrapped".
-CRITICAL RULES:
-- Each caption must be a single short sentence (strictly 6 to 14 words).
-- All numbers are computed in code and supplied in the JSON input. NEVER invent, change, or estimate any numbers.
-- If you cite a number, cite the exact number from the input JSON.
-- Match each screen's focus:
-  1. "guessCaption": noticing how many filler words showed up in this talk.
-  2. "replayCaption": listening back to pacing, filler bubbles, and pauses over 1 second.
-  3. "cleanerCaption": trimming filler clutter from the two heaviest lines.
-  4. "missionCaption": picking one clear focus area for the next rehearsal.
-  5. "progressCaption": tracking filler words per minute across comparable runs.
-- Return strictly JSON matching the schema.`;
-
-    const prompt = `CODE-COMPUTED RUN STATS (SOURCE OF TRUTH):
-${JSON.stringify(stats)}
-
-Write the 5 one-line captions.`;
-
-    const response = await generateContentWith404Fallback(ai, {
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            guessCaption: { type: Type.STRING },
-            replayCaption: { type: Type.STRING },
-            cleanerCaption: { type: Type.STRING },
-            missionCaption: { type: Type.STRING },
-            progressCaption: { type: Type.STRING },
-          },
-          required: [
-            'guessCaption',
-            'replayCaption',
-            'cleanerCaption',
-            'missionCaption',
-            'progressCaption',
-          ],
-        },
-      },
-    });
-
-    const parsed = JSON.parse(response.text || '{}');
-    return res.json(parsed);
-  } catch (error: any) {
-    console.error('Wrapped captions error:', error);
-    const statusCode = getErrorStatusCode(error);
-    return res.status(statusCode).json({
-      error: error?.message || 'Failed to generate wrapped captions.',
-    });
+    console.error('Questionnaire update error:', error);
+    return res.status(500).json({ error: 'Failed to save questionnaire answers.' });
   }
 });
 

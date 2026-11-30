@@ -1,75 +1,87 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { TalkTypeConfig, formatTime } from '../config/talkTypes';
-import { Mic, Square, AlertCircle, ArrowLeft, Loader2, Sparkles, Volume2, Timer, RotateCcw } from 'lucide-react';
+import { ErrorNotice } from '../types/speech';
+import {
+  Mic,
+  Square,
+  AlertCircle,
+  ArrowLeft,
+  Loader2,
+  Sparkles,
+  Volume2,
+  WifiOff,
+  MicOff,
+} from 'lucide-react';
 
 interface RecordScreenProps {
+  participantId: string;
   talkConfig: TalkTypeConfig;
   onRecordingComplete: (audioBlob: Blob) => void;
   onCancel: () => void;
+  onTryDemo?: () => void;
   isAnalysing: boolean;
   analysisStage: string;
-  analysisError: string | null;
+  analysisError: ErrorNotice | null;
   onClearError: () => void;
-  canRetryTranscription?: boolean;
-  onRetryTranscription?: () => void;
 }
 
 export const RecordScreen: React.FC<RecordScreenProps> = ({
+  participantId,
   talkConfig,
   onRecordingComplete,
   onCancel,
+  onTryDemo,
   isAnalysing,
   analysisStage,
   analysisError,
   onClearError,
-  canRetryTranscription = false,
-  onRetryTranscription,
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [volumeLevel, setVolumeLevel] = useState(0); // 0 to 100
-  const [micError, setMicError] = useState<string | null>(null);
-  const [autoStopAtTarget, setAutoStopAtTarget] = useState(true);
+  const [micError, setMicError] = useState<ErrorNotice | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const activeMimeTypeRef = useRef<string>('audio/webm');
   const audioChunksRef = useRef<Blob[]>([]);
   const timerIntervalRef = useRef<number | null>(null);
-  const stopFallbackTimeoutRef = useRef<number | null>(null);
-  const startTimestampRef = useRef<number>(0);
-
-  const isStartingRef = useRef(false);
-  const isStoppingRef = useRef(false);
-  const hasFinalizedRef = useRef(false);
-  const isUnmountedRef = useRef(false);
-
-  const autoStopRef = useRef(autoStopAtTarget);
-  autoStopRef.current = autoStopAtTarget;
-  const targetDurationRef = useRef(talkConfig.targetDurationSeconds);
-  targetDurationRef.current = talkConfig.targetDurationSeconds;
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const clearTimersAndMeters = () => {
-    if (timerIntervalRef.current !== null) {
+  const isStoppingRef = useRef(false);
+  const stopFallbackTimerRef = useRef<number | null>(null);
+
+  // Clean up Web Audio and media stream on unmount
+  useEffect(() => {
+    return () => {
+      cleanupTimersAndAudio();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
+  const cleanupTimersAndAudio = () => {
+    if (timerIntervalRef.current) {
       clearInterval(timerIntervalRef.current);
       timerIntervalRef.current = null;
     }
-    if (animFrameRef.current !== null) {
+    if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
       animFrameRef.current = null;
     }
-    if (stopFallbackTimeoutRef.current !== null) {
-      clearTimeout(stopFallbackTimeoutRef.current);
-      stopFallbackTimeoutRef.current = null;
+    if (stopFallbackTimerRef.current) {
+      clearTimeout(stopFallbackTimerRef.current);
+      stopFallbackTimerRef.current = null;
     }
     analyserRef.current = null;
-  };
-
-  const stopMediaStream = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
@@ -80,96 +92,13 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
     }
   };
 
-  // Clean up Web Audio, recorder, and media stream on unmount
-  useEffect(() => {
-    isUnmountedRef.current = false;
-    return () => {
-      isUnmountedRef.current = true;
-      clearTimersAndMeters();
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        try {
-          mediaRecorderRef.current.onstop = null;
-          mediaRecorderRef.current.stop();
-        } catch {
-          // ignore cleanup errors
-        }
-      }
-      stopMediaStream();
-    };
-  }, []);
-
-  const finalizeRecording = (mimeType: string) => {
-    if (hasFinalizedRef.current) return;
-    hasFinalizedRef.current = true;
-
-    clearTimersAndMeters();
-    stopMediaStream();
-    setVolumeLevel(0);
-    setIsRecording(false);
-    isStoppingRef.current = false;
-    isStartingRef.current = false;
-
-    if (isUnmountedRef.current) return;
-
-    const chunks = audioChunksRef.current;
-    if (!chunks || chunks.length === 0) {
-      setMicError('No audio was captured. Please check your microphone and try again.');
-      return;
-    }
-
-    const finalBlob = new Blob(chunks, { type: mimeType || 'audio/webm' });
-    if (finalBlob.size === 0) {
-      setMicError('Recorded audio was empty. Please check your microphone input and try again.');
-      return;
-    }
-
-    onRecordingComplete(finalBlob);
-  };
-
-  const handleStopRecording = () => {
-    if (isStoppingRef.current || hasFinalizedRef.current) return;
-    isStoppingRef.current = true;
-
-    // Immediately stop timer & live meter so UI responds instantaneously
-    if (timerIntervalRef.current !== null) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    if (animFrameRef.current !== null) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
-    }
-    analyserRef.current = null;
-    setVolumeLevel(0);
-    setIsRecording(false);
-
-    const recorder = mediaRecorderRef.current;
-    const mimeType = recorder?.mimeType || activeMimeTypeRef.current || 'audio/webm';
-
-    if (recorder && recorder.state !== 'inactive') {
-      // Safety fallback in case browser MediaRecorder fails to emit onstop
-      stopFallbackTimeoutRef.current = window.setTimeout(() => {
-        finalizeRecording(mimeType);
-      }, 1200);
-
-      try {
-        recorder.stop();
-      } catch (err) {
-        console.warn('MediaRecorder.stop() threw, finalizing directly:', err);
-        finalizeRecording(mimeType);
-      }
-    } else {
-      finalizeRecording(mimeType);
-    }
-  };
-
-  const handleStopRecordingRef = useRef(handleStopRecording);
-  handleStopRecordingRef.current = handleStopRecording;
-
   const startLiveVolumeMeter = (stream: MediaStream) => {
     const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
     const audioCtx = new AudioContextClass();
     audioCtxRef.current = audioCtx;
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
 
     const analyser = audioCtx.createAnalyser();
     analyser.fftSize = 256;
@@ -190,7 +119,6 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         sum += dataArray[i];
       }
       const avg = sum / dataArray.length;
-      // Map avg (0-255) to 0-100 percentage
       const level = Math.min(100, Math.round((avg / 128) * 100));
       setVolumeLevel(level);
 
@@ -200,56 +128,71 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
     updateVolume();
   };
 
-  const handleStartRecording = async () => {
-    if (isStartingRef.current || isRecording) return;
-    isStartingRef.current = true;
+  const finalizeRecording = (mimeType: string) => {
+    if (stopFallbackTimerRef.current) {
+      clearTimeout(stopFallbackTimerRef.current);
+      stopFallbackTimerRef.current = null;
+    }
+    const chunks = audioChunksRef.current;
+    cleanupTimersAndAudio();
+    mediaRecorderRef.current = null;
     isStoppingRef.current = false;
-    hasFinalizedRef.current = false;
+    setVolumeLevel(0);
+    setIsRecording(false);
 
+    const finalBlob = new Blob(chunks, { type: mimeType });
+    if (finalBlob.size === 0) {
+      setMicError({
+        kind: 'no_audio_detected',
+        title: 'No Audio Detected',
+        whatHappened: 'Your microphone did not capture any audio data during this recording.',
+        nextStep:
+          'Check that your microphone is unmuted in your system settings and try recording again, or try the Demo Session without a microphone.',
+      });
+      return;
+    }
+
+    onRecordingComplete(finalBlob);
+  };
+
+  const handleStartRecording = async () => {
+    if (isRecording) return;
     setMicError(null);
     onClearError();
     audioChunksRef.current = [];
-    clearTimersAndMeters();
-    stopMediaStream();
+    isStoppingRef.current = false;
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw new Error('Audio recording is not supported in this browser.');
       }
+      if (typeof MediaRecorder === 'undefined') {
+        throw new Error('MediaRecorder is not supported in this browser.');
+      }
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
-          noiseSuppression: false, // keep natural vocal sound
+          noiseSuppression: false,
           autoGainControl: true,
         },
       });
 
-      if (isUnmountedRef.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-
       streamRef.current = stream;
 
-      // Determine supported mimeType safely
-      const mimeCandidates = [
+      const preferredTypes = [
         'audio/webm;codecs=opus',
         'audio/webm',
         'audio/mp4',
         'audio/ogg;codecs=opus',
         'audio/ogg',
       ];
-      const supportedMime =
-        typeof MediaRecorder.isTypeSupported === 'function'
-          ? mimeCandidates.find((type) => MediaRecorder.isTypeSupported(type))
-          : undefined;
+      const supportedType = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type));
 
-      const mediaRecorder = supportedMime
-        ? new MediaRecorder(stream, { mimeType: supportedMime })
+      const mediaRecorder = supportedType
+        ? new MediaRecorder(stream, { mimeType: supportedType })
         : new MediaRecorder(stream);
-
-      activeMimeTypeRef.current = mediaRecorder.mimeType || supportedMime || 'audio/webm';
+      const actualMimeType = mediaRecorder.mimeType || supportedType || 'audio/webm';
       mediaRecorderRef.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = (event) => {
@@ -258,269 +201,288 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
         }
       };
 
+      mediaRecorder.onerror = () => {
+        cleanupTimersAndAudio();
+        mediaRecorderRef.current = null;
+        isStoppingRef.current = false;
+        setVolumeLevel(0);
+        setIsRecording(false);
+        setMicError({
+          kind: 'no_audio_detected',
+          title: 'Recording Interrupted',
+          whatHappened: 'Your browser stopped receiving audio from the microphone.',
+          nextStep:
+            'Make sure no other app is using your microphone, then tap Start again or upload an audio file.',
+        });
+      };
+
       mediaRecorder.onstop = () => {
-        finalizeRecording(mediaRecorder.mimeType || activeMimeTypeRef.current);
+        finalizeRecording(actualMimeType);
       };
 
-      mediaRecorder.onerror = (event: any) => {
-        console.error('MediaRecorder error:', event?.error || event);
-        finalizeRecording(mediaRecorder.mimeType || activeMimeTypeRef.current);
-      };
-
-      mediaRecorder.start(250); // collect chunks every 250ms
-      isStartingRef.current = false;
+      mediaRecorder.start(250);
       setIsRecording(true);
       setElapsedSeconds(0);
-      startTimestampRef.current = Date.now();
 
-      // Start live volume meter
       startLiveVolumeMeter(stream);
 
-      // Wall-clock timer so auto-stop is accurate even if browser throttles intervals
       timerIntervalRef.current = window.setInterval(() => {
-        const elapsed = Math.floor((Date.now() - startTimestampRef.current) / 1000);
-        setElapsedSeconds(elapsed);
-
-        if (autoStopRef.current && elapsed >= targetDurationRef.current) {
-          handleStopRecordingRef.current();
-        }
-      }, 250);
+        setElapsedSeconds((prev) => prev + 1);
+      }, 1000);
     } catch (err: any) {
       console.error('Microphone access failed:', err);
-      let errorMsg = 'Could not access your microphone.';
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        errorMsg = 'Microphone permission was denied. Please allow microphone access in your browser settings to record.';
-      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-        errorMsg = 'No microphone was found on your system. Please connect an audio input device.';
+      if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+        setMicError({
+          kind: 'mic_permission_denied',
+          title: 'Microphone Permission Denied',
+          whatHappened: 'Your browser blocked access to the microphone.',
+          nextStep:
+            'Click the camera/lock icon in your browser address bar, allow Microphone access, and tap Start again — or upload an audio file or try the Demo Session.',
+        });
+      } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+        setMicError({
+          kind: 'no_audio_detected',
+          title: 'No Microphone Found',
+          whatHappened: 'No active microphone input device was detected on your device.',
+          nextStep:
+            'Plug in or enable a microphone, upload a pre-recorded audio file, or use Try a Demo Session.',
+        });
       } else {
-        errorMsg = err.message || errorMsg;
+        setMicError({
+          kind: 'general',
+          title: 'Could Not Start Microphone',
+          whatHappened: err?.message || 'Microphone initialization failed.',
+          nextStep:
+            'Refresh the page, check browser microphone permissions, or upload an audio file instead.',
+        });
       }
-      setMicError(errorMsg);
       setIsRecording(false);
-      isStartingRef.current = false;
-      clearTimersAndMeters();
-      stopMediaStream();
+      cleanupTimersAndAudio();
     }
   };
 
-  // If in analyzing state
+  const handleStopRecording = () => {
+    if (isStoppingRef.current) return;
+    isStoppingRef.current = true;
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      const mimeType = recorder.mimeType || 'audio/webm';
+      try {
+        if (recorder.state === 'recording') {
+          recorder.requestData();
+        }
+      } catch {
+        // ignore if requestData is unsupported
+      }
+
+      stopFallbackTimerRef.current = window.setTimeout(() => {
+        if (isStoppingRef.current) {
+          finalizeRecording(mimeType);
+        }
+      }, 1500);
+
+      try {
+        recorder.stop();
+      } catch {
+        finalizeRecording(mimeType);
+      }
+    } else {
+      finalizeRecording(recorder?.mimeType || 'audio/webm');
+    }
+  };
+
   if (isAnalysing) {
     return (
-      <div className="max-w-md mx-auto py-16 px-6 text-center space-y-6">
-        <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-r from-[#6366F1]/20 to-[#A855F7]/20 border border-[#6366F1]/30 flex items-center justify-center">
-          <Loader2 className="w-10 h-10 text-[#22D3EE] animate-spin" />
+      <div className="max-w-md mx-auto py-20 px-4 text-center space-y-6 animate-in fade-in duration-300">
+        <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
+          <div className="absolute inset-0 rounded-full border-4 border-indigo-200 dark:border-indigo-950 animate-ping opacity-30" />
+          <div className="w-20 h-20 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border-2 border-indigo-500/30 flex items-center justify-center">
+            <Loader2 className="w-10 h-10 text-indigo-600 dark:text-indigo-400 animate-spin" />
+          </div>
         </div>
 
         <div className="space-y-2">
-          <h2 className="font-display text-[32px] font-bold text-[#F4F4F8] tracking-tight">
+          <h2 className="text-2xl font-extrabold text-stone-900 dark:text-stone-100 tracking-tight">
             Analysing your speech...
           </h2>
-          <p className="text-[16px] text-[#A1A1B5]">
+          <p className="text-sm text-stone-500 dark:text-stone-400">
             {analysisStage || 'Transcribing words and evaluating pauses, pace & vocal dynamics'}
           </p>
         </div>
 
-        <div className="ds-card p-6 text-[14px] text-[#F4F4F8] space-y-2 text-left">
-          <div className="flex items-center gap-2 font-bold text-[#22D3EE]">
-            <Sparkles className="w-4 h-4 text-[#22D3EE]" />
+        <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs text-stone-500 space-y-2 text-left">
+          <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 font-medium">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
             <span>Verbatim speech processing:</span>
           </div>
-          <p className="text-[#A1A1B5]">• Extracting pauses and silence intervals &gt; 1s</p>
-          <p className="text-[#A1A1B5]">• Retaining all fillers (&ldquo;um&rdquo;, &ldquo;uh&rdquo;, &ldquo;basically&rdquo;) without smoothing</p>
-          <p className="text-[#A1A1B5]">• Selecting weakest metrics in code and tailoring coaching tips</p>
+          <p>• Extracting pauses and silence intervals &gt; 0.5s</p>
+          <p>• Retaining all fillers (&quot;um&quot;, &quot;uh&quot;, &quot;basically&quot;) without smoothing</p>
+          <p>• Selecting weakest metrics in code and tailoring coaching tips</p>
         </div>
       </div>
     );
   }
 
   const isOverTarget = elapsedSeconds > talkConfig.durationRange[1];
-  const reactiveOrbScale = 1 + (volumeLevel / 100) * 0.16;
+  const activeNotice = micError || analysisError;
 
   return (
-    <div className="max-w-2xl mx-auto px-6 py-8 space-y-6">
-      {/* Top bar with back button & format indicator */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="max-w-xl mx-auto px-4 py-8 space-y-8 animate-in fade-in duration-200">
+      {/* Top bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={onCancel}
           disabled={isRecording}
-          className="ds-btn-secondary gap-2 px-4 text-[14px]"
+          className="flex items-center gap-1.5 text-xs font-semibold text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 transition-colors disabled:opacity-30 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Change format</span>
         </button>
 
-        <span className="text-[14px] font-bold px-4 py-2 rounded-full bg-[#15151C] border border-white/[0.08] text-[#F4F4F8]">
-          {talkConfig.name} (Target: {formatTime(talkConfig.targetDurationSeconds)})
-        </span>
+        <div className="flex items-center gap-2">
+          {participantId.trim() && (
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+              {participantId.trim()}
+            </span>
+          )}
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
+            {talkConfig.name} (Target: {formatTime(talkConfig.targetDurationSeconds)})
+          </span>
+        </div>
       </div>
 
       {/* Main Recording Workspace */}
-      <div className="ds-card p-6 sm:p-8 text-center space-y-8 overflow-hidden">
-        <span className="text-[14px] font-bold uppercase tracking-wider text-[#A1A1B5] block">
-          {isRecording ? 'Listening to your voice' : 'Ready to record'}
-        </span>
-
-        {/* 200px Recording Circle */}
-        <div className="relative flex items-center justify-center py-8">
-          <div className="relative w-[200px] h-[200px] flex items-center justify-center">
-            {/* Concentric Outward Rippling Rings while Recording */}
-            {isRecording && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full border border-[#6366F1] orb-ripple-1"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full border border-[#A855F7] orb-ripple-2"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 rounded-full border border-[#22D3EE] orb-ripple-3"
-                />
-              </>
-            )}
-
-            {/* Main 200px Circle */}
-            {!isRecording ? (
-              <button
-                type="button"
-                onClick={handleStartRecording}
-                aria-label="Start recording"
-                className="orb-breathe relative z-10 w-[200px] h-[200px] rounded-full bg-gradient-to-r from-[#6366F1] to-[#A855F7] hover:opacity-95 text-white flex flex-col items-center justify-center border border-white/20 shadow-xl shadow-indigo-500/25 cursor-pointer transition-all group"
-              >
-                <div className="w-12 h-12 rounded-full bg-white/15 border border-white/20 flex items-center justify-center mb-2">
-                  <Mic className="w-6 h-6 text-white" />
-                </div>
-                <span className="font-display text-[16px] font-bold tracking-wide text-white">
-                  Tap to Start
-                </span>
-              </button>
-            ) : (
-              <div
-                style={{
-                  transform: `scale(${reactiveOrbScale})`,
-                }}
-                className="relative z-10 w-[200px] h-[200px] rounded-full bg-[#15151C] text-[#F4F4F8] flex flex-col items-center justify-center border-2 border-[#6366F1] shadow-xl shadow-indigo-500/30 transition-transform duration-75 ease-out select-none"
-              >
-                <Mic className="w-8 h-8 text-[#FB7185] mb-2 animate-pulse" />
-                <span className="font-display text-[14px] font-bold uppercase tracking-widest text-[#F4F4F8]">
-                  Recording
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Large Display Timer Below Orb */}
-        <div className="space-y-2">
+      <div className="bg-white dark:bg-stone-900 rounded-3xl p-8 sm:p-10 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-8">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-stone-400 dark:text-stone-500 block mb-1">
+            {isRecording ? 'Recording in progress' : 'Ready to record'}
+          </span>
           <div
-            className={`font-display text-[60px] font-extrabold font-mono leading-none tracking-tight tabular-nums ${
-              isRecording && isOverTarget ? 'text-[#FB7185]' : 'text-[#F4F4F8]'
+            className={`text-6xl sm:text-7xl font-extrabold font-mono tracking-tight transition-colors ${
+              isRecording
+                ? isOverTarget
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : 'text-stone-900 dark:text-stone-50'
+                : 'text-stone-400 dark:text-stone-600'
             }`}
           >
             {formatTime(elapsedSeconds)}
           </div>
 
-          <p className="text-[14px] text-[#A1A1B5]">
-            Target: <strong className="text-[#F4F4F8]">{formatTime(talkConfig.targetDurationSeconds)}</strong> (Window: {formatTime(talkConfig.durationRange[0])}–{formatTime(talkConfig.durationRange[1])})
-            {isRecording && isOverTarget && (
-              <span className="ml-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FB7185]/15 border border-[#FB7185]/30 text-[#FB7185] font-bold text-[12px]">
-                <AlertCircle className="w-3.5 h-3.5" />
-                <span>Over target</span>
-              </span>
-            )}
+          <p className="text-xs text-stone-500 dark:text-stone-400 mt-2">
+            Target: <strong>{formatTime(talkConfig.targetDurationSeconds)}</strong> (Window: {formatTime(talkConfig.durationRange[0])}–{formatTime(talkConfig.durationRange[1])})
           </p>
         </div>
 
-        {/* Stop Pill Button when Recording */}
-        {isRecording && (
-          <div className="flex justify-center pt-2">
-            <button
-              type="button"
-              onClick={handleStopRecording}
-              className="min-h-[48px] inline-flex items-center gap-2 px-8 rounded-full bg-gradient-to-r from-[#FB7185] to-[#E11D48] hover:brightness-105 text-white font-display text-[16px] font-bold border border-rose-400/30 shadow-lg shadow-rose-500/25 transition-transform active:scale-95 cursor-pointer"
-            >
-              <Square className="w-4 h-4 fill-current" />
-              <span>Stop Recording</span>
-            </button>
-          </div>
-        )}
+        {/* Big Round Mic Button */}
+        <div className="flex flex-col items-center justify-center">
+          <div className="relative">
+            {isRecording && (
+              <>
+                <div
+                  className="pointer-events-none absolute inset-0 rounded-full bg-rose-500 animate-ping opacity-25"
+                  style={{ transform: `scale(${1 + volumeLevel * 0.005})` }}
+                />
+                <div className="pointer-events-none absolute -inset-3 rounded-full border-2 border-rose-500/40 animate-pulse" />
+              </>
+            )}
 
-        {/* Auto-stop toggle */}
-        <div className="flex items-center justify-center">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoStopAtTarget}
-            onClick={() => setAutoStopAtTarget((prev) => !prev)}
-            className="min-h-[48px] inline-flex items-center gap-3 px-5 rounded-full bg-[#1E1E28] border border-white/[0.08] text-[14px] font-semibold text-[#F4F4F8] hover:bg-[#282836] transition-colors cursor-pointer"
-          >
-            <Timer className="w-4 h-4 text-[#22D3EE]" />
-            <span>Auto-stop at {formatTime(talkConfig.targetDurationSeconds)}</span>
-            <span
-              className={`w-10 h-6 rounded-full p-0.5 border border-white/[0.12] transition-colors flex items-center ${
-                autoStopAtTarget ? 'bg-[#34D399] justify-end' : 'bg-[#15151C] justify-start'
-              }`}
-            >
-              <span className="w-4 h-4 rounded-full bg-white" />
-            </span>
-          </button>
+            {!isRecording ? (
+              <button
+                type="button"
+                onClick={handleStartRecording}
+                className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex flex-col items-center justify-center shadow-lg hover:shadow-xl transition-all transform active:scale-95 cursor-pointer group"
+              >
+                <Mic className="w-10 h-10 group-hover:scale-110 transition-transform mb-1" />
+                <span className="text-xs font-bold uppercase tracking-wider">Start</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStopRecording}
+                className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex flex-col items-center justify-center shadow-lg hover:shadow-xl transition-all transform active:scale-95 cursor-pointer group"
+              >
+                <Square className="w-9 h-9 fill-current group-hover:scale-110 transition-transform mb-1" />
+                <span className="text-xs font-bold uppercase tracking-wider">Stop</span>
+              </button>
+            )}
+          </div>
+
+          <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 mt-4">
+            {isRecording
+              ? 'Speaking... Tap Stop when finished.'
+              : 'Tap to start speaking your presentation.'}
+          </p>
         </div>
 
-        {/* Live Volume Bar (Web Audio API) */}
-        <div className="max-w-xs mx-auto space-y-2">
-          <div className="flex items-center justify-between text-[14px] font-semibold text-[#A1A1B5]">
-            <span className="flex items-center gap-2 text-[#F4F4F8]">
-              <Volume2 className="w-4 h-4 text-[#22D3EE]" />
+        {/* Live Volume Bar */}
+        <div className="max-w-xs mx-auto space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] font-semibold text-stone-400 dark:text-stone-500">
+            <span className="flex items-center gap-1">
+              <Volume2 className="w-3.5 h-3.5" />
               <span>Mic Input Level</span>
             </span>
-            <span className="tabular-nums font-bold text-[#F4F4F8]">
-              {isRecording ? `${volumeLevel}%${volumeLevel > 80 ? ' Peak' : volumeLevel > 40 ? ' Clear' : ''}` : 'Idle'}
-            </span>
+            <span>{isRecording ? `${volumeLevel}%` : 'Idle'}</span>
           </div>
 
-          <div className="h-3 w-full bg-[#1E1E28] border border-white/[0.08] rounded-full overflow-hidden p-0.5">
+          <div className="h-2.5 w-full bg-stone-100 dark:bg-stone-800 rounded-full overflow-hidden p-0.5">
             <div
-              style={{ width: `${isRecording ? Math.max(4, volumeLevel) : 0}%` }}
+              style={{ width: `${isRecording ? Math.max(3, volumeLevel) : 0}%` }}
               className={`h-full rounded-full transition-all duration-75 ${
                 volumeLevel > 80
-                  ? 'bg-[#FB7185]'
+                  ? 'bg-rose-500'
                   : volumeLevel > 40
-                  ? 'bg-[#34D399]'
-                  : 'bg-gradient-to-r from-[#6366F1] to-[#22D3EE]'
+                  ? 'bg-emerald-500'
+                  : 'bg-indigo-500'
               }`}
             />
           </div>
         </div>
       </div>
 
-      {/* Error messages if mic denied or transcription fails */}
-      {(micError || analysisError) && (
-        <div className="rounded-[16px] p-6 border border-[#FB7185]/30 bg-[#FB7185]/10 text-[#F4F4F8] text-[14px] flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-[#FB7185]" />
-          <div className="space-y-3 text-left flex-1">
-            <div className="space-y-1">
-              <h5 className="font-display font-bold text-[14px] uppercase tracking-wider text-[#FB7185]">
-                {micError ? 'Microphone Access Required' : 'Analysis Notice'}
-              </h5>
-              <p className="text-[14px] leading-relaxed text-[#F4F4F8]">{micError || analysisError}</p>
+      {/* Clear Error Notice (what happened + what to do next) */}
+      {activeNotice && (
+        <div className="p-5 rounded-3xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-900 dark:text-rose-200 space-y-3">
+          <div className="flex items-start gap-3">
+            {activeNotice.kind === 'slow_network' ? (
+              <WifiOff className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            ) : activeNotice.kind === 'mic_permission_denied' ? (
+              <MicOff className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            ) : (
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+            )}
+            <div className="space-y-1 text-left">
+              <h5 className="font-extrabold text-sm">{activeNotice.title}</h5>
+              <p className="text-xs leading-relaxed">
+                <strong>What happened:</strong> {activeNotice.whatHappened}
+              </p>
+              <p className="text-xs leading-relaxed">
+                <strong>What you can do next:</strong> {activeNotice.nextStep}
+              </p>
             </div>
-            {!micError && analysisError && canRetryTranscription && onRetryTranscription && (
-              <div className="pt-1 flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={onRetryTranscription}
-                  className="ds-btn-primary gap-2 px-5 text-[14px]"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  <span>Retry transcription</span>
-                </button>
-                <span className="text-[14px] text-[#A1A1B5]">
-                  Recorded audio saved in memory
-                </span>
-              </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pl-8">
+            <button
+              type="button"
+              onClick={() => {
+                setMicError(null);
+                onClearError();
+              }}
+              className="px-3.5 py-1.5 rounded-full bg-white dark:bg-stone-900 border border-rose-200 dark:border-rose-800 text-xs font-bold text-rose-700 dark:text-rose-300 cursor-pointer"
+            >
+              Dismiss
+            </button>
+            {onTryDemo && (
+              <button
+                type="button"
+                onClick={onTryDemo}
+                className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Try Demo Session Instead
+              </button>
             )}
           </div>
         </div>
