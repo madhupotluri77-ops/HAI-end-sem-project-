@@ -19,6 +19,11 @@ export const CSV_HEADERS = [
   'The feedback was clear',
   'The feedback was useful',
   'I feel more confident now',
+  'predicted fillers',
+  'negotiated goal',
+  'goal met',
+  'intentional issues count',
+  'edited words count',
 ] as const;
 
 export function attemptToCsvRow(
@@ -45,6 +50,11 @@ export function attemptToCsvRow(
     feedbackClear: attempt.questionnaire?.feedbackClear ?? '',
     feedbackUseful: attempt.questionnaire?.feedbackUseful ?? '',
     feelMoreConfident: attempt.questionnaire?.feelMoreConfident ?? '',
+    predictedFillers: typeof attempt.predictedFillers === 'number' ? attempt.predictedFillers : '',
+    negotiatedGoal: attempt.negotiatedGoal ? `${attempt.negotiatedGoal.metricId}: ${attempt.negotiatedGoal.targetValue}` : '',
+    goalMet: attempt.goalMet !== undefined ? (attempt.goalMet ? 'Yes' : 'No') : '',
+    intentionalIssuesCount: attempt.intentionalIssues?.length || 0,
+    editedWordsCount: attempt.isEdited ? 1 : 0,
   };
 }
 
@@ -77,6 +87,11 @@ export function buildCsvString(rows: AttemptCsvRow[]): string {
       row.feedbackClear ?? '',
       row.feedbackUseful ?? '',
       row.feelMoreConfident ?? '',
+      row.predictedFillers ?? '',
+      row.negotiatedGoal ?? '',
+      row.goalMet ?? '',
+      row.intentionalIssuesCount ?? 0,
+      row.editedWordsCount ?? 0,
     ]
       .map(escapeCsvField)
       .join(',')

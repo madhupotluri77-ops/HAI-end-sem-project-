@@ -41,6 +41,40 @@ export interface AttemptCsvRow {
   feedbackClear: number | '';
   feedbackUseful: number | '';
   feelMoreConfident: number | '';
+  // New columns at end (backward-compatible)
+  predictedFillers?: number | '';
+  negotiatedGoal?: string;
+  goalMet?: string;
+  intentionalIssuesCount?: number;
+  editedWordsCount?: number;
+}
+
+export type CoachingStyle = 'encouraging' | 'direct' | 'analytical';
+export type CoachingLevel = 'just_data' | 'suggest' | 'coach_me';
+export type LanguageMix = 'en' | 'en_hi' | 'en_es' | 'en_fr' | 'en_de';
+
+export interface SetupOptions {
+  customFillers: string[];
+  languageMix: LanguageMix;
+  coachingStyle: CoachingStyle;
+  coachingLevel: CoachingLevel;
+  scriptText?: string;
+}
+
+export interface NegotiatedGoal {
+  metricId: 'duration' | 'pace' | 'fillers' | 'repetition' | 'pauses' | 'vocal_variation';
+  targetValue: string;
+  rawTarget: number;
+  status: 'pending' | 'met' | 'not_met';
+  originalProposal: string;
+  deviationPercent?: number;
+}
+
+export interface ScriptAnalysis {
+  coveragePercent: number; // 0-100%
+  matchedWords: number;
+  skippedWords: string[];
+  improvisedWords: string[];
 }
 
 export interface StudentRecordGroup {
@@ -208,4 +242,19 @@ export interface SpeechAttempt {
   personalizedFeedback?: PersonalizedFeedback;
   questionnaire?: QuestionnaireAnswers;
   isDemo?: boolean;
+  originalTranscript?: string;
+  isEdited?: boolean;
+  predictedFillers?: number;
+  negotiatedGoal?: NegotiatedGoal;
+  goalMet?: boolean;
+  intentionalIssues?: string[];
+  disagreedIssues?: string[];
+  resolvedMoments?: string[];
+  scriptStats?: ScriptAnalysis;
+  adaptiveTargetNotice?: {
+    message: string;
+    metricId: string;
+    previousTarget: number;
+    newTarget: number;
+  };
 }

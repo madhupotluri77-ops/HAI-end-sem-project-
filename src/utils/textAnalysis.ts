@@ -114,6 +114,72 @@ function hasOverlap(spans: HighlightedSpan[], startIdx: number, endIdx: number):
   return spans.some((span) => Math.max(span.startIdx, startIdx) < Math.min(span.endIdx, endIdx));
 }
 
+export const LANGUAGE_FILLER_PACKS: Record<string, string[]> = {
+  en: [],
+  en_hi: ['matlab', 'yaani', 'toh', 'na', 'arrey'],
+  en_es: ['este', 'o sea', 'bueno', 'pues', 'entonces'],
+  en_fr: ['euh', 'ben', 'enfin', 'genre', 'voilà'],
+  en_de: ['also', 'sozusagen', 'quasi', 'halt', 'na ja'],
+};
+
+export function analyzeScriptAlignment(
+  transcript: string,
+  scriptText: string
+): {
+  coveragePercent: number;
+  matchedWords: number;
+  skippedWords: string[];
+  improvisedWords: string[];
+} {
+  const normWords = (s: string) =>
+    (s.toLowerCase().match(/\b[a-z0-9']+\b/g) || []);
+
+  const scriptTokens = normWords(scriptText);
+  const speechTokens = normWords(transcript);
+
+  if (scriptTokens.length === 0) {
+    return {
+      coveragePercent: 100,
+      matchedWords: speechTokens.length,
+      skippedWords: [],
+      improvisedWords: [],
+    };
+  }
+
+  const scriptSet = new Set(scriptTokens);
+  const speechSet = new Set(speechTokens);
+
+  let matched = 0;
+  const skippedWords: string[] = [];
+  const improvisedWords: string[] = [];
+
+  scriptTokens.forEach((w) => {
+    if (speechSet.has(w)) {
+      matched++;
+    } else if (!skippedWords.includes(w) && skippedWords.length < 10) {
+      skippedWords.push(w);
+    }
+  });
+
+  speechTokens.forEach((w) => {
+    if (!scriptSet.has(w) && !improvisedWords.includes(w) && improvisedWords.length < 10) {
+      improvisedWords.push(w);
+    }
+  });
+
+  const coveragePercent = Math.min(
+    100,
+    Math.round((matched / Math.max(1, scriptTokens.length)) * 100)
+  );
+
+  return {
+    coveragePercent,
+    matchedWords: matched,
+    skippedWords,
+    improvisedWords,
+  };
+}
+
 /**
  * Analyzes transcript strictly in code for repeatable metrics:
  * word count, WPM, fillers, false starts, repeated phrases, repeated words,
@@ -121,7 +187,9 @@ function hasOverlap(spans: HighlightedSpan[], startIdx: number, endIdx: number):
  */
 export function analyzeTranscriptText(
   transcript: string,
-  durationSeconds: number
+  durationSeconds: number,
+  customFillers: string[] = [],
+  excludedFillers: string[] = []
 ): TextAnalysisResult {
   const cleanTranscript = (transcript || '').trim();
   const durationMinutes = Math.max(0.1, durationSeconds / 60);
@@ -156,7 +224,12 @@ export function analyzeTranscriptText(
 
   // 3. Identify Fillers (highlighted in Orange in UI)
   const fillerCountMap: Record<string, number> = {};
-  const sortedFillers = [...FILLER_DICTIONARY].sort((a, b) => b.length - a.length);
+  const normalizedExcluded = new Set(excludedFillers.map((f) => f.toLowerCase().trim()));
+  const combinedFillers = Array.from(new Set([...FILLER_DICTIONARY, ...customFillers]))
+    .map((f) => f.trim())
+    .filter((f) => f.length > 0 && !normalizedExcluded.has(f.toLowerCase()));
+
+  const sortedFillers = combinedFillers.sort((a, b) => b.length - a.length);
 
   sortedFillers.forEach((filler) => {
     const escaped = filler.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

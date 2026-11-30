@@ -640,6 +640,93 @@ Generate the 2 targeted coaching tips and the personalized feedback summary.`;
   }
 });
 
+/**
+ * Endpoint: POST /api/moment-coach
+ * Answers questions about an isolated speech moment under 60 words, strictly grounded
+ */
+app.post('/api/moment-coach', async (req: Request, res: Response) => {
+  try {
+    const { momentType, text, duration, start, end, userQuestion, surroundingContext } = req.body;
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+    }
+
+    const prompt = `You are SpeakSharp's focused speech coach answering about an isolated moment in a student presentation.
+Moment Details:
+- Issue Type: ${momentType || 'speech moment'}
+- Spoken Words: "${text || ''}"
+- Duration: ${duration ? `${duration}s` : 'N/A'}
+- Timestamps: ${start !== undefined ? `${start}s` : 'N/A'} to ${end !== undefined ? `${end}s` : 'N/A'}
+${surroundingContext ? `- Surrounding Context: "${surroundingContext}"` : ''}
+${userQuestion ? `Student asked: "${userQuestion}"` : 'Explain why this was flagged and how to deliver this moment cleanly.'}
+
+CRITICAL RULES:
+- Answer must be UNDER 60 WORDS.
+- Strictly grounded in the provided moment data. Never invent facts or numbers.
+- If you are unsure or cannot tell from this specific data, reply: "I can't tell from this recording."`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+    });
+
+    return res.json({ reply: (response.text || '').trim() || "I can't tell from this recording." });
+  } catch (error: any) {
+    console.error('Moment coach error:', error);
+    return res.status(500).json({ error: error?.message || "I can't tell from this recording." });
+  }
+});
+
+/**
+ * Endpoint: POST /api/ask-coach
+ * Answers student questions grounded in current run, word array, and previous summaries under 80 words
+ */
+app.post('/api/ask-coach', async (req: Request, res: Response) => {
+  try {
+    const { message, currentRun, previousRunsSummary } = req.body;
+    if (!message || !currentRun) {
+      return res.status(400).json({ error: 'Missing message or currentRun data' });
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      return res.status(500).json({ error: 'GEMINI_API_KEY is not configured on the server.' });
+    }
+
+    const prompt = `You are SpeakSharp's speech coach answering a student question.
+Ground your response STRICTLY in this rehearsal's data:
+Current Run:
+- Talk Format: ${currentRun.talkType || 'Presentation'}
+- Target Duration: ${currentRun.targetDuration ? `${currentRun.targetDuration}s` : 'Not set'} (Recorded: ${currentRun.audioDuration ? `${currentRun.audioDuration}s` : 'N/A'})
+- Overall Score: ${currentRun.overallScore ?? 'N/A'}/100
+- Pace: ${currentRun.metrics?.pace?.valueDisplay || 'N/A'} (target: ${currentRun.metrics?.pace?.targetDisplay || 'N/A'})
+- Fillers: ${currentRun.metrics?.fillers?.valueDisplay || 'N/A'}
+- Pauses: ${currentRun.metrics?.pauses?.valueDisplay || 'N/A'}
+- Repetition: ${currentRun.metrics?.repetition?.valueDisplay || 'N/A'}
+- Vocal Variation: ${currentRun.metrics?.vocalVariation?.valueDisplay || 'N/A'}
+${currentRun.wordsSnippet ? `Word transcript snippet: "${currentRun.wordsSnippet}"` : ''}
+${Array.isArray(previousRunsSummary) && previousRunsSummary.length > 0 ? `Previous Runs Summary:\n${JSON.stringify(previousRunsSummary, null, 2)}` : ''}
+
+Student question: "${message}"
+
+CRITICAL RULES:
+- Keep your answer UNDER 80 WORDS.
+- Strictly grounded in the provided numbers and data. NEVER invent numbers or details not in the data.
+- If unsure or if data cannot answer the question, state: "I can't tell from this recording."`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: prompt,
+    });
+
+    return res.json({ answer: (response.text || '').trim() || "I can't tell from this recording." });
+  } catch (error: any) {
+    console.error('Ask coach error:', error);
+    return res.status(500).json({ error: error?.message || "I can't tell from this recording." });
+  }
+});
+
 // ============================================================================
 // Creator Student-Wise Dashboard Endpoints
 // ============================================================================
