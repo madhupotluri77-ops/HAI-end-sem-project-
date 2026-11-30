@@ -1,5 +1,7 @@
-import React from 'react';
-import { MetricEvaluation } from '../types/speech';
+import React, { useEffect, useState } from 'react';
+import { MetricEvaluation, PersonalBestInfo } from '../types/speech';
+import { MetricRangeBarConfig } from '../utils/scoreCalculator';
+import { STATUS_TOKENS } from '../theme/designSystem';
 import {
   Clock,
   Gauge,
@@ -10,6 +12,7 @@ import {
   CheckCircle2,
   AlertCircle,
   AlertTriangle,
+  Trophy,
 } from 'lucide-react';
 
 interface MetricCardProps {
@@ -17,14 +20,52 @@ interface MetricCardProps {
   showDetails?: boolean;
   onInspect?: () => void;
   inspectLabel?: string;
+  personalBest?: PersonalBestInfo;
+  rangeBar?: MetricRangeBarConfig;
+  animationKey?: string;
 }
+
+const splitMetricDisplay = (valueDisplay: string): { primary: string; unit: string } => {
+  const trimmed = valueDisplay.trim();
+  const match = trimmed.match(/^([0-9]+(?::[0-9]+)?(?:\.[0-9]+)?)\s*(.*)$/);
+  if (!match) {
+    return { primary: trimmed, unit: '' };
+  }
+  return {
+    primary: match[1],
+    unit: match[2].trim(),
+  };
+};
 
 export const MetricCard: React.FC<MetricCardProps> = ({
   metric,
   showDetails = false,
   onInspect,
   inspectLabel,
+  personalBest,
+  rangeBar,
+  animationKey,
 }) => {
+  const [dotAnimated, setDotAnimated] = useState(false);
+
+  useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReducedMotion) {
+      setDotAnimated(true);
+      return;
+    }
+
+    setDotAnimated(false);
+    const frameId = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        setDotAnimated(true);
+      });
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [animationKey, rangeBar?.dotPercent]);
+
   const getIcon = () => {
     switch (metric.id) {
       case 'duration':
@@ -44,110 +85,139 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     }
   };
 
-  const statusStyles = {
-    green: {
-      border: 'border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-300 dark:hover:border-emerald-800',
-      bg: 'bg-emerald-50/40 dark:bg-emerald-950/20',
-      badge:
-        'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800',
-      iconText: 'text-emerald-600 dark:text-emerald-400',
-      statusIcon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />,
-      label: 'On Target',
-    },
-    amber: {
-      border: 'border-amber-200 dark:border-amber-900/60 hover:border-amber-300 dark:hover:border-amber-800',
-      bg: 'bg-amber-50/40 dark:bg-amber-950/20',
-      badge:
-        'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border-amber-300 dark:border-amber-800',
-      iconText: 'text-amber-600 dark:text-amber-400',
-      statusIcon: <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
-      label: 'Needs Adjustment',
-    },
-    red: {
-      border: 'border-rose-200 dark:border-rose-900/60 hover:border-rose-300 dark:hover:border-rose-800',
-      bg: 'bg-rose-50/40 dark:bg-rose-950/20',
-      badge:
-        'bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-300 border-rose-300 dark:border-rose-800',
-      iconText: 'text-rose-600 dark:text-rose-400',
-      statusIcon: <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />,
-      label: 'Needs Attention',
-    },
-  }[metric.status];
+  const token = STATUS_TOKENS[metric.status];
+  const StatusIcon =
+    metric.status === 'green'
+      ? CheckCircle2
+      : metric.status === 'amber'
+      ? AlertTriangle
+      : AlertCircle;
+
+  const { primary, unit } = splitMetricDisplay(metric.valueDisplay);
+  const isNumericPrimary = /^[0-9]/.test(primary);
+
+  const dotColor =
+    rangeBar && !rangeBar.inTarget && metric.status === 'green'
+      ? STATUS_TOKENS.amber.color
+      : token.color;
 
   return (
-    <div
-      className={`relative rounded-2xl p-4 md:p-5 border bg-white dark:bg-stone-900 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 flex flex-col justify-between h-full ${statusStyles.border} ${statusStyles.bg}`}
-    >
+    <div className="ds-card p-6 flex flex-col justify-between">
       <div>
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="flex items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2 min-w-0">
-            <div
-              className={`p-1.5 rounded-lg bg-stone-100 dark:bg-stone-800 shrink-0 ${statusStyles.iconText}`}
-            >
+            <div className={`w-9 h-9 rounded-[12px] shrink-0 border flex items-center justify-center ${token.badgeClass}`}>
               {getIcon()}
             </div>
-            <h4 className="text-sm font-bold text-stone-800 dark:text-stone-200 truncate">
+            <h4 className="font-display text-[16px] font-bold text-[#14141A] truncate">
               {metric.name}
             </h4>
           </div>
           <span
-            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-full border shrink-0 ${statusStyles.badge}`}
+            className={`inline-flex items-center gap-1 px-3 py-1 text-[12px] font-bold rounded-full border shrink-0 ${token.badgeClass}`}
           >
-            {statusStyles.statusIcon}
-            <span>{statusStyles.label}</span>
+            <StatusIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>{isNumericPrimary ? token.label : 'Insufficient data'}</span>
           </span>
         </div>
 
-        {/* Main value & target display */}
-        <div className="mt-1">
-          <div className="flex items-baseline justify-between gap-2 flex-wrap">
-            <span className="text-2xl font-extrabold tracking-tight text-stone-900 dark:text-stone-50">
+        {/* Hero metric number above range bar */}
+        <div className="mt-2">
+          {isNumericPrimary ? (
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="font-display text-[32px] font-bold leading-none tracking-tight tabular-nums text-[#14141A]">
+                {primary}
+              </span>
+              {unit && (
+                <span className="text-[14px] font-medium text-[#4A463F] whitespace-nowrap">
+                  {unit}
+                </span>
+              )}
+            </div>
+          ) : (
+            <p className="font-display text-[20px] font-bold leading-snug text-[#14141A]">
               {metric.valueDisplay}
-            </span>
-            <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
-              Target:{' '}
-              <strong className="font-semibold text-stone-700 dark:text-stone-300">
-                {metric.targetDisplay}
-              </strong>
-            </span>
-          </div>
+            </p>
+          )}
 
-          <p className="mt-1.5 text-xs font-medium text-stone-600 dark:text-stone-400 leading-snug">
+          {/* Horizontal Range Bar: green target zone + solid marker dot */}
+          {rangeBar && isNumericPrimary && (
+            <div className="mt-4 space-y-2">
+              <div
+                className="relative h-3 w-full rounded-full bg-[#E8DEC8] border border-[#14141A]"
+                aria-label={`${metric.name} target range indicator`}
+              >
+                {/* Green target zone */}
+                <div
+                  style={{
+                    left: `${rangeBar.targetStartPercent}%`,
+                    width: `${rangeBar.targetWidthPercent}%`,
+                  }}
+                  className="absolute top-0 bottom-0 rounded-full bg-[#1F9D6B]/35 border border-[#1F9D6B]"
+                />
+
+                {/* Marker dot */}
+                <div
+                  style={{
+                    left: `${dotAnimated ? rangeBar.dotPercent : 0}%`,
+                    backgroundColor: dotColor,
+                  }}
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full border-2 border-[#14141A] transition-[left] duration-700 ease-out"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-[14px] text-[#4A463F]">
+                <span>
+                  Target: <strong className="font-bold text-[#14141A]">{metric.targetDisplay}</strong>
+                </span>
+              </div>
+            </div>
+          )}
+
+          {!rangeBar && (
+            <p className="mt-2 text-[14px] font-medium text-[#4A463F]">
+              Target: <strong className="font-bold text-[#14141A]">{metric.targetDisplay}</strong>
+            </p>
+          )}
+
+          <p className="mt-2 text-[14px] font-medium text-[#14141A]">
             {metric.feedbackLabel}
           </p>
-        </div>
 
-        {/* Compact Sub-Metrics Breakdown */}
-        {metric.subMetrics && metric.subMetrics.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {metric.subMetrics.map((sub, idx) => (
-              <div
-                key={idx}
-                className="px-2 py-1 rounded-lg bg-white/80 dark:bg-stone-800/70 border border-stone-200/70 dark:border-stone-700/70 text-[11px] flex items-center gap-1"
-              >
-                <span className="text-stone-500 dark:text-stone-400">{sub.label}:</span>
-                <span className="font-bold text-stone-800 dark:text-stone-200">{sub.value}</span>
-              </div>
-            ))}
-          </div>
-        )}
+          {personalBest && (
+            <div className="mt-4 pt-3 border-t border-[#14141A] flex flex-wrap items-center justify-between gap-2 text-[14px]">
+              <span className="text-[#4A463F] font-medium">
+                Personal best:{' '}
+                <strong className="font-bold text-[#14141A] tabular-nums">
+                  {personalBest.valueDisplay}
+                </strong>
+              </span>
+              {personalBest.beatsIt && (
+                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-bold text-[12px] ${STATUS_TOKENS.green.badgeClass}`}>
+                  <Trophy className="w-3.5 h-3.5" />
+                  <span>Beats personal best</span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
 
         {/* Detailed explanation (revealed when 'See details' is toggled) */}
         {showDetails && (
-          <div className="mt-3 pt-3 border-t border-stone-200/60 dark:border-stone-800/80 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
+          <div className="mt-4 pt-3 border-t border-[#14141A] text-[14px] text-[#4A463F] leading-relaxed">
             {metric.details}
           </div>
         )}
       </div>
 
       {onInspect && (
-        <div className="mt-3 pt-2.5 border-t border-stone-200/40 dark:border-stone-800/50">
+        <div className="mt-4 pt-4 border-t border-[#14141A]">
           <button
             type="button"
             onClick={onInspect}
-            className="w-full py-1.5 px-3 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 text-stone-700 dark:text-stone-300 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+            className="ds-btn-secondary w-full text-[14px] gap-2"
           >
-            <span>{inspectLabel || 'Inspect repeated words'}</span>
+            <span>{inspectLabel || 'Inspect words'}</span>
           </button>
         </div>
       )}
