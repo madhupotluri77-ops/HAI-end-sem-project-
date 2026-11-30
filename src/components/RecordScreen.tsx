@@ -23,6 +23,7 @@ interface RecordScreenProps {
   analysisStage: string;
   analysisError: ErrorNotice | null;
   onClearError: () => void;
+  onRetryTranscription?: () => void;
 }
 
 export const RecordScreen: React.FC<RecordScreenProps> = ({
@@ -35,6 +36,7 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   analysisStage,
   analysisError,
   onClearError,
+  onRetryTranscription,
 }) => {
   const [isRecording, setIsRecording] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -475,11 +477,20 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
             >
               Dismiss
             </button>
+            {onRetryTranscription && (
+              <button
+                type="button"
+                onClick={onRetryTranscription}
+                className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Retry transcription
+              </button>
+            )}
             {onTryDemo && (
               <button
                 type="button"
                 onClick={onTryDemo}
-                className="px-3.5 py-1.5 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-300 text-xs font-bold cursor-pointer"
               >
                 Try Demo Session Instead
               </button>

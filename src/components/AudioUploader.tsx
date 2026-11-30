@@ -7,6 +7,43 @@ interface AudioUploaderProps {
   onAudioSelected: (file: File) => void;
 }
 
+const ACCEPTED_EXTENSIONS = [
+  'mp3',
+  'mpeg',
+  'mpg',
+  'mpga',
+  'wav',
+  'm4a',
+  'aac',
+  'webm',
+  'ogg',
+  'oga',
+  'opus',
+  'flac',
+];
+
+const ACCEPTED_MIME_TYPES = new Set([
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/mpg',
+  'audio/mpga',
+  'audio/wav',
+  'audio/wave',
+  'audio/x-wav',
+  'audio/m4a',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/aac',
+  'audio/webm',
+  'audio/ogg',
+  'audio/vorbis',
+  'audio/oga',
+  'audio/opus',
+  'audio/flac',
+  'audio/x-flac',
+  'video/mpeg',
+]);
+
 export const AudioUploader: React.FC<AudioUploaderProps> = ({
   isOpen,
   onClose,
@@ -22,18 +59,31 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
   const handleFile = (file: File) => {
     setError(null);
     if (file.size === 0) {
-      setError('No audio detected in this file (0 bytes). Please choose a valid recording or try a demo session.');
+      setError('No audio detected in this file (0 bytes)');
       return;
     }
-    if (!file.type.startsWith('audio/') && !file.name.match(/\.(mp3|wav|m4a|webm|ogg|aac|flac)$/i)) {
-      setError('Unsupported file format. Please choose an audio file (MP3, WAV, M4A, WEBM, or OGG).');
+
+    const ext = file.name.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase() || '';
+    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+
+    const isExtensionValid = ACCEPTED_EXTENSIONS.includes(ext);
+    const isMimeValid =
+      ACCEPTED_MIME_TYPES.has(mime) ||
+      (mime.startsWith('audio/') && mime !== 'audio/');
+
+    if (!isExtensionValid && !isMimeValid) {
+      setError(
+        'Unsupported file format. Please upload an audio file (.mp3, .mpeg, .mpg, .mpga, .wav, .m4a, .aac, .webm, .ogg, .oga, .opus, or .flac).'
+      );
       return;
     }
+
     // Limit to 45MB
     if (file.size > 45 * 1024 * 1024) {
-      setError('File size exceeds 45MB. Please upload a shorter or compressed audio clip.');
+      setError('File exceeds maximum allowed size (45MB). Please upload a smaller or compressed recording.');
       return;
     }
+
     setSelectedFile(file);
   };
 
@@ -47,7 +97,19 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
 
   const handleConfirm = () => {
     if (selectedFile) {
-      onAudioSelected(selectedFile);
+      let finalFile: File = selectedFile;
+      const ext = selectedFile.name.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase() || '';
+      if (ext === 'mpeg' || ext === 'mpg' || ext === 'mpga' || selectedFile.type === 'video/mpeg') {
+        try {
+          finalFile = new File([selectedFile], selectedFile.name, {
+            type: 'audio/mpeg',
+            lastModified: selectedFile.lastModified,
+          });
+        } catch {
+          // Keep original file if constructor fails
+        }
+      }
+      onAudioSelected(finalFile);
       onClose();
     }
   };
@@ -95,7 +157,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg"
+            accept="audio/*,.mp3,.mpeg,.mpg,.mpga,.wav,.m4a,.aac,.webm,.ogg,.oga,.opus,.flac"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
@@ -109,7 +171,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
             Click to browse or drag & drop audio here
           </p>
           <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
-            Supports MP3, WAV, M4A, WEBM, and OGG (up to 45MB)
+            Supports .mp3, .mpeg, .mpg, .mpga, .wav, .m4a, .aac, .webm, .ogg, .oga, .opus, .flac (up to 45MB)
           </p>
         </div>
 

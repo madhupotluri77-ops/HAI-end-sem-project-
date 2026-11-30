@@ -148,6 +148,12 @@ export interface PersonalizedFeedback {
   suggestions: { title: string; action: string; impact: string }[];
 }
 
+export interface TranscriptWord {
+  word: string;
+  start: number; // in seconds
+  end: number; // in seconds
+}
+
 export interface SpeechAttempt {
   id: string;
   participantId?: string;
@@ -159,6 +165,7 @@ export interface SpeechAttempt {
   audioUrl?: string;
   audioDuration: number; // seconds
   transcript: string;
+  words?: TranscriptWord[];
   wordCount: number;
   metrics: {
     duration: MetricEvaluation;

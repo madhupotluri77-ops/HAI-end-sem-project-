@@ -37,6 +37,7 @@ interface StoredAttemptRecord {
   targetDurationSeconds?: number;
   audioDuration: number;
   transcript: string;
+  words?: Array<{ word: string; start: number; end: number }>;
   wordCount: number;
   metrics: Record<string, any>;
   overallScore: number;
@@ -192,9 +193,112 @@ const getAiClient = () => {
   });
 };
 
+// Transcription models
+const PRIMARY_MODEL = 'gemini-3.5-transcribe';
+const FALLBACK_MODEL = 'gemini-4-hydrogen';
+
+interface TranscribeWord {
+  word: string;
+  start: number;
+  end: number;
+}
+
+interface TranscribeResult {
+  transcript: string;
+  words: TranscribeWord[];
+}
+
+async function callTranscribeModel(
+  ai: GoogleGenAI,
+  modelName: string,
+  audioPart: { inlineData: { mimeType: string; data: string } },
+  promptText: string
+): Promise<TranscribeResult> {
+  const response = await ai.models.generateContent({
+    model: modelName,
+    contents: {
+      parts: [audioPart, { text: promptText }],
+    },
+    config: {
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          transcript: {
+            type: Type.STRING,
+            description:
+              'Complete verbatim transcript in English preserving all fillers, stammers, and repetitions exactly as uttered.',
+          },
+          words: {
+            type: Type.ARRAY,
+            description:
+              'Verbatim array of all individual words and filler sounds with start and end timestamps in seconds.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                word: {
+                  type: Type.STRING,
+                  description: 'The exact spoken word, stammer, or filler sound uttered.',
+                },
+                start: {
+                  type: Type.NUMBER,
+                  description: 'Start timestamp in seconds from beginning of audio.',
+                },
+                end: {
+                  type: Type.NUMBER,
+                  description: 'End timestamp in seconds from beginning of audio.',
+                },
+              },
+              required: ['word', 'start', 'end'],
+            },
+          },
+        },
+        required: ['transcript', 'words'],
+      },
+    },
+  });
+
+  const rawText = (response.text || '').trim();
+  try {
+    const parsed = JSON.parse(rawText);
+    const parsedTranscript = typeof parsed.transcript === 'string' ? parsed.transcript : '';
+    const parsedWords: TranscribeWord[] = Array.isArray(parsed.words)
+      ? parsed.words.map((w: any) => ({
+          word: String(w.word || ''),
+          start: Number(w.start) || 0,
+          end: Number(w.end) || 0,
+        }))
+      : [];
+
+    if (parsedWords.length === 0 && parsedTranscript.trim()) {
+      const splitTokens = parsedTranscript.trim().split(/\s+/);
+      const estDuration = 0.35;
+      splitTokens.forEach((token: string, idx: number) => {
+        parsedWords.push({
+          word: token,
+          start: Number((idx * estDuration).toFixed(2)),
+          end: Number(((idx + 1) * estDuration).toFixed(2)),
+        });
+      });
+    }
+
+    const finalTranscript = parsedTranscript.trim() || parsedWords.map((w) => w.word).join(' ');
+    return { transcript: finalTranscript, words: parsedWords };
+  } catch {
+    const splitTokens = rawText ? rawText.split(/\s+/) : [];
+    const estDuration = 0.35;
+    const constructedWords: TranscribeWord[] = splitTokens.map((token: string, idx: number) => ({
+      word: token,
+      start: Number((idx * estDuration).toFixed(2)),
+      end: Number(((idx + 1) * estDuration).toFixed(2)),
+    }));
+    return { transcript: rawText, words: constructedWords };
+  }
+}
+
 /**
  * Endpoint: POST /api/transcribe
- * Transcribes audio verbatim, strictly preserving fillers, false starts, and repetitions
+ * Transcribes audio verbatim with strict schema preserving all fillers, stammers, and repetitions
  */
 app.post('/api/transcribe', async (req: Request, res: Response) => {
   try {
@@ -211,7 +315,16 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       });
     }
 
-    const cleanMime = mimeType.split(';')[0].trim() || 'audio/webm';
+    // Map .mpeg, .mpg, .mpga to audio/mpeg before sending
+    let cleanMime = mimeType.split(';')[0].trim().toLowerCase() || 'audio/webm';
+    if (
+      cleanMime === 'audio/mpg' ||
+      cleanMime === 'audio/mpga' ||
+      cleanMime === 'video/mpeg' ||
+      cleanMime === 'audio/mpeg'
+    ) {
+      cleanMime = 'audio/mpeg';
+    }
 
     const audioPart = {
       inlineData: {
@@ -222,38 +335,81 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
 
     const promptText = `Transcribe this speech recording VERBATIM in English.
 CRITICAL SPEECH COACHING INSTRUCTIONS:
-- You are producing a verbatim transcript for a public speaking coach.
+- You are producing a verbatim transcript and word-level timestamp array for a public speaking coach.
 - You MUST preserve all hesitation sounds, fillers, and stammers exactly as uttered, including:
   "um", "uh", "er", "ah", "like", "you know", "basically", "actually", "literally", "kind of", "sort of", "i mean", "so yeah", "right".
 - You MUST preserve all immediate repeated words, false starts, or stammers (e.g. "and and", "we need we need", "I think, I think", "th-that").
 - Do NOT clean up, fix grammar, censor, or omit any spoken word or filler sound.
-- Return ONLY the exact verbatim transcript as plain text.`;
+- Return a verbatim word array (word, start, end in seconds) matching the strict JSON schema, along with the complete transcript.`;
 
-    let transcript = '';
+    let result: TranscribeResult;
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [audioPart, { text: promptText }],
-        },
-      });
-      transcript = response.text || '';
-    } catch (modelErr: any) {
-      console.warn('gemini-3.5-transcribe attempt had an issue, falling back to gemini-4-hydrogen:', modelErr?.message);
-      const fallbackResponse = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: {
-          parts: [audioPart, { text: promptText }],
-        },
-      });
-      transcript = fallbackResponse.text || '';
+      result = await callTranscribeModel(ai, PRIMARY_MODEL, audioPart, promptText);
+    } catch (primaryErr: any) {
+      const is404 =
+        primaryErr?.status === 404 ||
+        String(primaryErr?.message || '').includes('404') ||
+        String(primaryErr?.message || '').includes('NOT_FOUND');
+
+      if (is404) {
+        console.warn(
+          `Primary model (${PRIMARY_MODEL}) returned 404. Skipping straight to fallback model (${FALLBACK_MODEL}).`
+        );
+        try {
+          result = await callTranscribeModel(ai, FALLBACK_MODEL, audioPart, promptText);
+        } catch (fallbackErr: any) {
+          const is429 =
+            fallbackErr?.status === 429 ||
+            String(fallbackErr?.message).includes('429') ||
+            String(fallbackErr?.message).includes('RESOURCE_EXHAUSTED');
+          const is503 =
+            fallbackErr?.status === 503 ||
+            String(fallbackErr?.message).includes('503') ||
+            String(fallbackErr?.message).includes('UNAVAILABLE');
+
+          const status = is429 ? 429 : is503 ? 503 : fallbackErr?.status || 500;
+          return res.status(status).json({
+            error: fallbackErr?.message || 'Transcription with fallback model failed.',
+            status,
+          });
+        }
+      } else {
+        const is429 =
+          primaryErr?.status === 429 ||
+          String(primaryErr?.message).includes('429') ||
+          String(primaryErr?.message).includes('RESOURCE_EXHAUSTED');
+        const is503 =
+          primaryErr?.status === 503 ||
+          String(primaryErr?.message).includes('503') ||
+          String(primaryErr?.message).includes('UNAVAILABLE');
+
+        const status = is429 ? 429 : is503 ? 503 : primaryErr?.status || 500;
+        return res.status(status).json({
+          error: primaryErr?.message || 'Transcription failed.',
+          status,
+        });
+      }
     }
 
-    return res.json({ transcript: transcript.trim() });
+    return res.json({
+      transcript: result.transcript.trim(),
+      words: result.words,
+    });
   } catch (error: any) {
     console.error('Transcription error:', error);
-    return res.status(500).json({
+    const is429 =
+      error?.status === 429 ||
+      String(error?.message).includes('429') ||
+      String(error?.message).includes('RESOURCE_EXHAUSTED');
+    const is503 =
+      error?.status === 503 ||
+      String(error?.message).includes('503') ||
+      String(error?.message).includes('UNAVAILABLE');
+    const status = is429 ? 429 : is503 ? 503 : 500;
+
+    return res.status(status).json({
       error: error?.message || 'Failed to transcribe audio. Please try again or use the demo session.',
+      status,
     });
   }
 });
@@ -629,6 +785,7 @@ app.post('/api/attempts', async (req: Request, res: Response) => {
         typeof body.targetDurationSeconds === 'number' ? body.targetDurationSeconds : undefined,
       audioDuration: Number(body.audioDuration) || 0,
       transcript: typeof body.transcript === 'string' ? body.transcript.slice(0, 30000) : '',
+      words: Array.isArray(body.words) ? body.words.slice(0, 5000) : undefined,
       wordCount: Number(body.wordCount) || 0,
       metrics: body.metrics && typeof body.metrics === 'object' ? body.metrics : {},
       overallScore: Math.max(0, Math.min(100, Math.round(Number(body.overallScore) || 0))),

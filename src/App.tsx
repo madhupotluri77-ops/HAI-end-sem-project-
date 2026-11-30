@@ -3,6 +3,7 @@ import {
   TalkTypeId,
   StudyGroup,
   SpeechAttempt,
+  TranscriptWord,
   CoachingTip,
   ClarityAnalysis,
   PersonalizedFeedback,
@@ -101,6 +102,7 @@ export default function App() {
   const [isAnalysing, setIsAnalysing] = useState(false);
   const [analysisStage, setAnalysisStage] = useState('');
   const [analysisError, setAnalysisError] = useState<ErrorNotice | null>(null);
+  const [failedAudioBlob, setFailedAudioBlob] = useState<Blob | null>(null);
 
   // Audio Upload Modal
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -263,6 +265,7 @@ export default function App() {
   const handleProcessAudio = async (audioBlob: Blob) => {
     setIsAnalysing(true);
     setAnalysisError(null);
+    setFailedAudioBlob(null);
     setCurrentScreen('record');
 
     const audioUrl = URL.createObjectURL(audioBlob);
@@ -296,68 +299,121 @@ export default function App() {
         });
       }
 
-      // Step 2: Gemini verbatim transcription with 45s timeout for slow network detection
-      setAnalysisStage('Transcribing spoken audio verbatim with Gemini...');
+      // Step 2: Gemini verbatim transcription with 503/429 retries (waits of 2s, 5s, 10s)
       const base64Audio = await blobToBase64(audioBlob);
-      const mimeType = audioBlob.type || 'audio/webm';
+      let cleanMime = audioBlob.type || 'audio/webm';
+      if (
+        (audioBlob instanceof File && /\.(mpeg|mpg|mpga)$/i.test(audioBlob.name)) ||
+        cleanMime === 'video/mpeg' ||
+        cleanMime === 'audio/mpg' ||
+        cleanMime === 'audio/mpga'
+      ) {
+        cleanMime = 'audio/mpeg';
+      }
 
       let transcript = '';
-      const controller = new AbortController();
-      const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+      let words: TranscriptWord[] = [];
+      let transcriptionSuccess = false;
+      let lastErrorNotice: ErrorNotice | null = null;
+      const RETRY_DELAYS_SEC = [2, 5, 10];
 
-      try {
-        const response = await fetch('/api/transcribe', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            audioBase64: base64Audio,
-            mimeType,
-          }),
-        });
+      for (let attempt = 0; attempt <= RETRY_DELAYS_SEC.length; attempt++) {
+        if (attempt > 0) {
+          const waitSec = RETRY_DELAYS_SEC[attempt - 1];
+          for (let s = waitSec; s > 0; s--) {
+            setAnalysisStage(`Service busy (status 429/503). Retrying in ${s}s...`);
+            await new Promise((r) => setTimeout(r, 1000));
+          }
+          setAnalysisStage(
+            `Retrying transcription with Gemini (${attempt} of ${RETRY_DELAYS_SEC.length})...`
+          );
+        } else {
+          setAnalysisStage('Transcribing spoken audio verbatim with Gemini...');
+        }
 
-        clearTimeout(timeoutId);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({}));
-          throw new StructuredAnalysisError({
+        try {
+          const response = await fetch('/api/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              audioBase64: base64Audio,
+              mimeType: cleanMime,
+            }),
+          });
+
+          clearTimeout(timeoutId);
+
+          if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            const status = response.status;
+            const isRetryable = status === 503 || status === 429;
+
+            if (isRetryable && attempt < RETRY_DELAYS_SEC.length) {
+              continue;
+            }
+
+            throw new StructuredAnalysisError({
+              kind: 'transcription_failed',
+              title: 'Transcription Failed',
+              whatHappened:
+                errData.error || `The transcription service returned status ${response.status}.`,
+              nextStep:
+                'Your audio has been kept. Click "Retry transcription" below to try again, or use Try Demo Session Instead.',
+            });
+          }
+
+          const data = await response.json();
+          transcript = data.transcript || '';
+          words = Array.isArray(data.words) ? data.words : [];
+          transcriptionSuccess = true;
+          break;
+        } catch (transcribeErr: any) {
+          clearTimeout(timeoutId);
+          if (transcribeErr instanceof StructuredAnalysisError) {
+            lastErrorNotice = transcribeErr.notice;
+            break;
+          }
+          if (
+            transcribeErr?.name === 'AbortError' ||
+            transcribeErr?.message?.toLowerCase().includes('network') ||
+            transcribeErr?.message?.toLowerCase().includes('failed to fetch')
+          ) {
+            lastErrorNotice = {
+              kind: 'slow_network',
+              title: 'Slow or Unstable Network',
+              whatHappened:
+                'Uploading or transcribing your audio took too long or lost connection.',
+              nextStep:
+                'Your audio has been kept. Check your connection and click "Retry transcription" below.',
+            };
+            break;
+          }
+          lastErrorNotice = {
             kind: 'transcription_failed',
             title: 'Transcription Failed',
             whatHappened:
-              errData.error || `The transcription service returned status ${response.status}.`,
+              transcribeErr?.message || 'Could not reach the transcription service.',
             nextStep:
-              'Please wait a moment and try recording again, or click Try Demo Session Instead below.',
-          });
+              'Your audio has been kept. Click "Retry transcription" below or use Try Demo Session Instead.',
+          };
+          break;
         }
+      }
 
-        const data = await response.json();
-        transcript = data.transcript || '';
-      } catch (transcribeErr: any) {
-        clearTimeout(timeoutId);
-        if (transcribeErr instanceof StructuredAnalysisError) {
-          throw transcribeErr;
-        }
-        if (
-          transcribeErr?.name === 'AbortError' ||
-          transcribeErr?.message?.toLowerCase().includes('network') ||
-          transcribeErr?.message?.toLowerCase().includes('failed to fetch')
-        ) {
-          throw new StructuredAnalysisError({
-            kind: 'slow_network',
-            title: 'Slow or Unstable Network',
-            whatHappened:
-              'Uploading or transcribing your audio took too long or lost connection.',
-            nextStep:
-              'Check your internet connection, try a shorter recording, or use Try Demo Session Instead.',
-          });
+      if (!transcriptionSuccess) {
+        if (lastErrorNotice) {
+          throw new StructuredAnalysisError(lastErrorNotice);
         }
         throw new StructuredAnalysisError({
           kind: 'transcription_failed',
           title: 'Transcription Failed',
-          whatHappened:
-            transcribeErr?.message || 'Could not reach the transcription service.',
+          whatHappened: 'Transcription could not be completed after all retries.',
           nextStep:
-            'Please try again in a few seconds or test the app with Try Demo Session Instead.',
+            'Your audio has been kept. Click "Retry transcription" below or try again in a moment.',
         });
       }
 
@@ -439,7 +495,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             audioBase64: base64Audio,
-            mimeType,
+            mimeType: cleanMime,
             transcript,
           }),
         }),
@@ -511,6 +567,7 @@ export default function App() {
         audioUrl,
         audioDuration: audioMetrics.durationSeconds,
         transcript,
+        words: words.length > 0 ? words : undefined,
         wordCount: textMetrics.wordCount,
         metrics: scoreResult.metrics,
         overallScore: scoreResult.overallScore,
@@ -549,10 +606,12 @@ export default function App() {
       const savedAttempt = await persistAttemptToServer(localAttempt, activePid);
       setAttempts((prev) => [...prev, savedAttempt]);
       setCurrentAttempt(savedAttempt);
+      setFailedAudioBlob(null);
       setIsAnalysing(false);
       setCurrentScreen('dashboard');
     } catch (err: any) {
       console.error('Speech analysis failed:', err);
+      setFailedAudioBlob(audioBlob);
       if (err instanceof StructuredAnalysisError) {
         setAnalysisError(err.notice);
       } else {
@@ -562,7 +621,7 @@ export default function App() {
           whatHappened:
             err?.message || 'An unexpected error occurred while processing the speech.',
           nextStep:
-            'Please try recording again or use Try Demo Session Instead.',
+            'Your audio has been kept. Click "Retry transcription" below or use Try Demo Session Instead.',
         });
       }
       setIsAnalysing(false);
@@ -723,12 +782,21 @@ export default function App() {
                   participantId={participantId}
                   talkConfig={activeTalkConfig}
                   onRecordingComplete={handleProcessAudio}
-                  onCancel={() => setCurrentScreen('setup')}
+                  onCancel={() => {
+                    setFailedAudioBlob(null);
+                    setCurrentScreen('setup');
+                  }}
                   onTryDemo={handleTryDemo}
                   isAnalysing={isAnalysing}
                   analysisStage={analysisStage}
                   analysisError={analysisError}
-                  onClearError={() => setAnalysisError(null)}
+                  onClearError={() => {
+                    setAnalysisError(null);
+                    setFailedAudioBlob(null);
+                  }}
+                  onRetryTranscription={
+                    failedAudioBlob ? () => handleProcessAudio(failedAudioBlob) : undefined
+                  }
                 />
               )}
 
