@@ -463,6 +463,16 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
               <p className="text-xs leading-relaxed">
                 <strong>What you can do next:</strong> {activeNotice.nextStep}
               </p>
+              {activeNotice.details && (
+                <details className="pt-1 text-xs">
+                  <summary className="cursor-pointer font-semibold underline underline-offset-2 select-none">
+                    Details
+                  </summary>
+                  <p className="mt-1 text-[11px] opacity-90 break-words">
+                    {activeNotice.details}
+                  </p>
+                </details>
+              )}
             </div>
           </div>
 

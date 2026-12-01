@@ -78,6 +78,24 @@ interface StoredAttemptRecord {
     submittedAt?: number;
   };
   isDemo?: boolean;
+  predictedFillers?: number;
+  negotiatedGoal?: any;
+  goalMet?: boolean;
+  intentionalIssues?: string[];
+  disagreedIssues?: string[];
+  adaptiveTargetNotice?: any;
+  coachingLevel?: 'just_data' | 'suggest' | 'coach_me';
+  coachingStyle?: 'encouraging' | 'direct' | 'analytical';
+  targetMode?: 'standard' | 'adaptive';
+  languageMix?: 'en' | 'en_hi' | 'en_ta' | 'other';
+  customFillers?: string[];
+  suppressedIssues?: string[];
+  cueFeedback?: Record<string, { rating?: 'up' | 'down'; reason?: string }>;
+  transcriptCorrectionsCount?: number;
+  askCoachQuestionsCount?: number;
+  excludedFillers?: string[];
+  originalTranscript?: string;
+  isEdited?: boolean;
 }
 
 interface SpeakSharpStore {
@@ -208,54 +226,111 @@ interface TranscribeResult {
   words: TranscribeWord[];
 }
 
+function extractCleanApiError(
+  err: any,
+  fallbackMessage: string
+): { status: number; message: string } {
+  let rawMsg =
+    typeof err?.message === 'string' && err.message.trim()
+      ? err.message.trim()
+      : fallbackMessage;
+  let numericStatus = typeof err?.status === 'number' ? err.status : 0;
+
+  for (let depth = 0; depth < 3; depth++) {
+    const trimmed = rawMsg.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (parsed?.error) {
+          if (typeof parsed.error.code === 'number' && !numericStatus) {
+            numericStatus = parsed.error.code;
+          }
+          if (typeof parsed.error.message === 'string') {
+            rawMsg = parsed.error.message;
+            continue;
+          }
+        } else if (typeof parsed?.message === 'string') {
+          if (typeof parsed.code === 'number' && !numericStatus) {
+            numericStatus = parsed.code;
+          }
+          rawMsg = parsed.message;
+          continue;
+        }
+      } catch {
+        break;
+      }
+    }
+    break;
+  }
+
+  if (!numericStatus) {
+    if (rawMsg.includes('429') || rawMsg.includes('RESOURCE_EXHAUSTED')) numericStatus = 429;
+    else if (rawMsg.includes('503') || rawMsg.includes('UNAVAILABLE')) numericStatus = 503;
+    else if (rawMsg.includes('404') || rawMsg.includes('NOT_FOUND')) numericStatus = 404;
+    else if (rawMsg.includes('403') || rawMsg.includes('PERMISSION_DENIED')) numericStatus = 403;
+    else if (rawMsg.includes('400') || rawMsg.includes('INVALID_ARGUMENT')) numericStatus = 400;
+    else numericStatus = 500;
+  }
+
+  const cleanMsg =
+    rawMsg.replace(/\{[\s\S]*\}/g, '').replace(/\s+/g, ' ').trim() || fallbackMessage;
+
+  return { status: numericStatus, message: cleanMsg };
+}
+
 async function callTranscribeModel(
   ai: GoogleGenAI,
   modelName: string,
   audioPart: { inlineData: { mimeType: string; data: string } },
   promptText: string
 ): Promise<TranscribeResult> {
+  const isDedicatedTranscribe = modelName === PRIMARY_MODEL;
   const response = await ai.models.generateContent({
     model: modelName,
     contents: {
       parts: [audioPart, { text: promptText }],
     },
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: {
-        type: Type.OBJECT,
-        properties: {
-          transcript: {
-            type: Type.STRING,
-            description:
-              'Complete verbatim transcript in English preserving all fillers, stammers, and repetitions exactly as uttered.',
-          },
-          words: {
-            type: Type.ARRAY,
-            description:
-              'Verbatim array of all individual words and filler sounds with start and end timestamps in seconds.',
-            items: {
+    ...(isDedicatedTranscribe
+      ? {}
+      : {
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
               type: Type.OBJECT,
               properties: {
-                word: {
+                transcript: {
                   type: Type.STRING,
-                  description: 'The exact spoken word, stammer, or filler sound uttered.',
+                  description:
+                    'Complete verbatim transcript in English preserving all fillers, stammers, and repetitions exactly as uttered.',
                 },
-                start: {
-                  type: Type.NUMBER,
-                  description: 'Start timestamp in seconds from beginning of audio.',
-                },
-                end: {
-                  type: Type.NUMBER,
-                  description: 'End timestamp in seconds from beginning of audio.',
+                words: {
+                  type: Type.ARRAY,
+                  description:
+                    'Verbatim array of all individual words and filler sounds with start and end timestamps in seconds.',
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      word: {
+                        type: Type.STRING,
+                        description: 'The exact spoken word, stammer, or filler sound uttered.',
+                      },
+                      start: {
+                        type: Type.NUMBER,
+                        description: 'Start timestamp in seconds from beginning of audio.',
+                      },
+                      end: {
+                        type: Type.NUMBER,
+                        description: 'End timestamp in seconds from beginning of audio.',
+                      },
+                    },
+                    required: ['word', 'start', 'end'],
+                  },
                 },
               },
-              required: ['word', 'start', 'end'],
+              required: ['transcript', 'words'],
             },
           },
-        },
-        required: ['transcript', 'words'],
-      },
-    },
+        }),
   });
 
   const rawText = (response.text || '').trim();
@@ -302,21 +377,27 @@ async function callTranscribeModel(
  */
 app.post('/api/transcribe', async (req: Request, res: Response) => {
   try {
-    const { audioBase64, mimeType = 'audio/webm' } = req.body;
+    const {
+      audioBase64,
+      mimeType = 'audio/wav',
+      extraFillers,
+      languageMix,
+      useFallback = false,
+    } = req.body;
 
     if (!audioBase64) {
-      return res.status(400).json({ error: 'No audio data provided' });
+      return res.status(400).json({ error: 'No audio data provided', status: 400 });
     }
 
     const ai = getAiClient();
     if (!ai) {
       return res.status(500).json({
-        error: 'GEMINI_API_KEY is not configured on the server. Please check the Secrets panel in AI Studio.',
+        error: 'GEMINI_API_KEY is not configured on the server.',
+        status: 500,
       });
     }
 
-    // Map .mpeg, .mpg, .mpga to audio/mpeg before sending
-    let cleanMime = mimeType.split(';')[0].trim().toLowerCase() || 'audio/webm';
+    let cleanMime = mimeType.split(';')[0].trim().toLowerCase() || 'audio/wav';
     if (
       cleanMime === 'audio/mpg' ||
       cleanMime === 'audio/mpga' ||
@@ -333,60 +414,50 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       },
     };
 
-    const promptText = `Transcribe this speech recording VERBATIM in English.
+    const extraFillerList = Array.isArray(extraFillers)
+      ? extraFillers.map((w: unknown) => String(w).trim()).filter(Boolean).slice(0, 30)
+      : [];
+    const extraFillersNote =
+      extraFillerList.length > 0
+        ? `\n- Additionally preserve these custom or multilingual fillers verbatim if spoken (language mix: ${languageMix || 'mixed'}): ${extraFillerList.map((w: string) => `"${w}"`).join(', ')}.`
+        : '';
+
+    const promptText = `Transcribe this speech recording VERBATIM.
 CRITICAL SPEECH COACHING INSTRUCTIONS:
-- You are producing a verbatim transcript and word-level timestamp array for a public speaking coach.
-- You MUST preserve all hesitation sounds, fillers, and stammers exactly as uttered, including:
-  "um", "uh", "er", "ah", "like", "you know", "basically", "actually", "literally", "kind of", "sort of", "i mean", "so yeah", "right".
-- You MUST preserve all immediate repeated words, false starts, or stammers (e.g. "and and", "we need we need", "I think, I think", "th-that").
-- Do NOT clean up, fix grammar, censor, or omit any spoken word or filler sound.
-- Return a verbatim word array (word, start, end in seconds) matching the strict JSON schema, along with the complete transcript.`;
+- Preserve all hesitation sounds, fillers, and stammers exactly as uttered, including:
+  "um", "uh", "er", "ah", "like", "you know", "basically", "actually", "literally", "kind of", "sort of", "i mean", "so yeah", "right".${extraFillersNote}
+- Preserve all immediate repeated words, false starts, or stammers (e.g. "and and", "we need we need", "I think, I think", "th-that").
+- Do NOT clean up, fix grammar, or omit any spoken word or filler sound.`;
 
     let result: TranscribeResult;
-    try {
-      result = await callTranscribeModel(ai, PRIMARY_MODEL, audioPart, promptText);
-    } catch (primaryErr: any) {
-      const is404 =
-        primaryErr?.status === 404 ||
-        String(primaryErr?.message || '').includes('404') ||
-        String(primaryErr?.message || '').includes('NOT_FOUND');
+    const initialModel = useFallback ? FALLBACK_MODEL : PRIMARY_MODEL;
 
-      if (is404) {
+    try {
+      result = await callTranscribeModel(ai, initialModel, audioPart, promptText);
+    } catch (primaryErr: any) {
+      const errInfo = extractCleanApiError(primaryErr, 'Transcription request failed.');
+
+      if (!useFallback && errInfo.status === 404) {
         console.warn(
-          `Primary model (${PRIMARY_MODEL}) returned 404. Skipping straight to fallback model (${FALLBACK_MODEL}).`
+          `Primary model (${PRIMARY_MODEL}) returned 404. Switching straight to fallback model (${FALLBACK_MODEL}).`
         );
         try {
           result = await callTranscribeModel(ai, FALLBACK_MODEL, audioPart, promptText);
         } catch (fallbackErr: any) {
-          const is429 =
-            fallbackErr?.status === 429 ||
-            String(fallbackErr?.message).includes('429') ||
-            String(fallbackErr?.message).includes('RESOURCE_EXHAUSTED');
-          const is503 =
-            fallbackErr?.status === 503 ||
-            String(fallbackErr?.message).includes('503') ||
-            String(fallbackErr?.message).includes('UNAVAILABLE');
-
-          const status = is429 ? 429 : is503 ? 503 : fallbackErr?.status || 500;
-          return res.status(status).json({
-            error: fallbackErr?.message || 'Transcription with fallback model failed.',
-            status,
+          const fallbackInfo = extractCleanApiError(
+            fallbackErr,
+            'Transcription with fallback model failed.'
+          );
+          return res.status(fallbackInfo.status).json({
+            error: fallbackInfo.message,
+            status: fallbackInfo.status,
+            usedFallback: true,
           });
         }
       } else {
-        const is429 =
-          primaryErr?.status === 429 ||
-          String(primaryErr?.message).includes('429') ||
-          String(primaryErr?.message).includes('RESOURCE_EXHAUSTED');
-        const is503 =
-          primaryErr?.status === 503 ||
-          String(primaryErr?.message).includes('503') ||
-          String(primaryErr?.message).includes('UNAVAILABLE');
-
-        const status = is429 ? 429 : is503 ? 503 : primaryErr?.status || 500;
-        return res.status(status).json({
-          error: primaryErr?.message || 'Transcription failed.',
-          status,
+        return res.status(errInfo.status).json({
+          error: errInfo.message,
+          status: errInfo.status,
         });
       }
     }
@@ -397,19 +468,13 @@ CRITICAL SPEECH COACHING INSTRUCTIONS:
     });
   } catch (error: any) {
     console.error('Transcription error:', error);
-    const is429 =
-      error?.status === 429 ||
-      String(error?.message).includes('429') ||
-      String(error?.message).includes('RESOURCE_EXHAUSTED');
-    const is503 =
-      error?.status === 503 ||
-      String(error?.message).includes('503') ||
-      String(error?.message).includes('UNAVAILABLE');
-    const status = is429 ? 429 : is503 ? 503 : 500;
-
-    return res.status(status).json({
-      error: error?.message || 'Failed to transcribe audio. Please try again or use the demo session.',
-      status,
+    const info = extractCleanApiError(
+      error,
+      'Failed to transcribe audio.'
+    );
+    return res.status(info.status).json({
+      error: info.message,
+      status: info.status,
     });
   }
 });
@@ -518,7 +583,15 @@ Evaluate:
  */
 app.post('/api/coaching-tips', async (req: Request, res: Response) => {
   try {
-    const { talkType, targetDuration, weakestMetrics, allMetrics, transcript, transcriptSnippet } = req.body;
+    const {
+      talkType,
+      targetDuration,
+      weakestMetrics,
+      allMetrics,
+      transcript,
+      transcriptSnippet,
+      coachingStyle = 'encouraging',
+    } = req.body;
 
     if (!weakestMetrics || !Array.isArray(weakestMetrics) || weakestMetrics.length === 0) {
       return res.status(400).json({ error: 'Missing weakestMetrics array' });
@@ -533,7 +606,16 @@ app.post('/api/coaching-tips', async (req: Request, res: Response) => {
 
     const fullTranscript = (transcript || transcriptSnippet || '').slice(0, 4000);
 
+    const styleDirective =
+      coachingStyle === 'direct'
+        ? 'Tone/Wording Style ("direct"): Use crisp, concise, action-first sentences with zero fluff. Change ONLY wording—keep every number, metric, and target identical.'
+        : coachingStyle === 'analytical'
+          ? 'Tone/Wording Style ("analytical"): Use objective, data-grounded, precision phrasing referencing exact rates and gaps. Change ONLY wording—keep every number, metric, and target identical.'
+          : 'Tone/Wording Style ("encouraging"): Use warm, supportive, confidence-building phrasing. Change ONLY wording—keep every number, metric, and target identical.';
+
     const systemInstruction = `You are a supportive, expert speech coach for students.
+${styleDirective}
+Note: Accent and pronunciation are NEVER scored—do not critique accent.
 You will be given:
 - The presentation format and target duration
 - Computed speech evaluation metrics (chosen strictly in code)
@@ -553,6 +635,7 @@ CRITICAL RULES:
 
     const prompt = `Talk Type: ${talkType || 'Presentation'}
 Target Duration: ${targetDuration ? `${targetDuration}s` : 'Not specified'}
+Requested Coaching Style: ${coachingStyle}
 
 Weakest Metrics (chosen in code):
 ${JSON.stringify(weakestMetrics, null, 2)}
@@ -825,6 +908,24 @@ app.get('/api/student/attempts', async (req: Request, res: Response) => {
   }
 });
 
+app.delete('/api/student/attempts', async (req: Request, res: Response) => {
+  const payload = getBearerPayload(req);
+  if (!payload || payload.role !== 'student' || !payload.sid) {
+    return res.status(401).json({ error: 'Valid student session required.' });
+  }
+
+  try {
+    const store = await readStore();
+    const beforeCount = store.attempts.length;
+    store.attempts = store.attempts.filter((a) => a.studentSessionId !== payload.sid);
+    await writeStore(store);
+    return res.json({ removedCount: beforeCount - store.attempts.length });
+  } catch (error: any) {
+    console.error('Student attempts delete error:', error);
+    return res.status(500).json({ error: 'Failed to delete your attempts.' });
+  }
+});
+
 app.post('/api/attempts', async (req: Request, res: Response) => {
   const payload = getBearerPayload(req);
   if (!payload || payload.role !== 'student' || !payload.sid) {
@@ -929,6 +1030,64 @@ app.post('/api/attempts', async (req: Request, res: Response) => {
       personalizedFeedback: body.personalizedFeedback,
       questionnaire: body.questionnaire,
       isDemo: Boolean(body.isDemo),
+      predictedFillers:
+        typeof body.predictedFillers === 'number' ? body.predictedFillers : undefined,
+      negotiatedGoal: body.negotiatedGoal,
+      goalMet: typeof body.goalMet === 'boolean' ? body.goalMet : undefined,
+      intentionalIssues: Array.isArray(body.intentionalIssues)
+        ? body.intentionalIssues.slice(0, 20)
+        : undefined,
+      disagreedIssues: Array.isArray(body.disagreedIssues)
+        ? body.disagreedIssues.slice(0, 20)
+        : undefined,
+      adaptiveTargetNotice: body.adaptiveTargetNotice,
+      coachingLevel:
+        body.coachingLevel === 'just_data' ||
+        body.coachingLevel === 'suggest' ||
+        body.coachingLevel === 'coach_me'
+          ? body.coachingLevel
+          : undefined,
+      coachingStyle:
+        body.coachingStyle === 'encouraging' ||
+        body.coachingStyle === 'direct' ||
+        body.coachingStyle === 'analytical'
+          ? body.coachingStyle
+          : undefined,
+      targetMode:
+        body.targetMode === 'standard' || body.targetMode === 'adaptive'
+          ? body.targetMode
+          : undefined,
+      languageMix:
+        body.languageMix === 'en' ||
+        body.languageMix === 'en_hi' ||
+        body.languageMix === 'en_ta' ||
+        body.languageMix === 'other'
+          ? body.languageMix
+          : undefined,
+      customFillers: Array.isArray(body.customFillers)
+        ? body.customFillers.slice(0, 30)
+        : undefined,
+      suppressedIssues: Array.isArray(body.suppressedIssues)
+        ? body.suppressedIssues.slice(0, 20)
+        : undefined,
+      cueFeedback:
+        body.cueFeedback && typeof body.cueFeedback === 'object' ? body.cueFeedback : undefined,
+      transcriptCorrectionsCount:
+        typeof body.transcriptCorrectionsCount === 'number'
+          ? body.transcriptCorrectionsCount
+          : undefined,
+      askCoachQuestionsCount:
+        typeof body.askCoachQuestionsCount === 'number'
+          ? body.askCoachQuestionsCount
+          : undefined,
+      excludedFillers: Array.isArray(body.excludedFillers)
+        ? body.excludedFillers.slice(0, 30)
+        : undefined,
+      originalTranscript:
+        typeof body.originalTranscript === 'string'
+          ? body.originalTranscript.slice(0, 30000)
+          : undefined,
+      isEdited: typeof body.isEdited === 'boolean' ? body.isEdited : undefined,
     };
 
     const existingIdx = store.attempts.findIndex(

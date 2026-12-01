@@ -45,22 +45,34 @@ const FILLER_EXPLANATIONS: Record<string, { explanation: string; suggestion: str
   },
 };
 
-// Common crutch words that speakers lean on excessively
+// Common crutch words that speakers lean on excessively (flagged at >= 3 occurrences)
 export const CRUTCH_WORDS_MAP: Record<string, string> = {
-  basically: 'Coach suggestion: Drop this word. Your point is already authoritative without it.',
-  actually: 'Coach suggestion: Often used defensively. State your point directly without qualification.',
-  like: 'Coach suggestion: Insert a silent 1-second breath instead of "like".',
-  literally: 'Coach suggestion: Seldom literal; trimming it eliminates verbal clutter.',
-  stuff: 'Coach suggestion: Too vague. Replace with specific nouns (e.g. "evidence", "findings", "materials").',
-  things: 'Coach suggestion: Replace with concrete nouns to make your message vivid.',
-  very: 'Coach suggestion: Use stronger specific adjectives (e.g. "crucial" instead of "very important").',
+  so: 'Coach suggestion: Avoid opening every new thought with "so". Pause silently instead.',
   really: 'Coach suggestion: Remove "really" to sound more confident and decisive.',
-  obviously: 'Coach suggestion: Can alienate listeners who do not already know.',
-  honestly: 'Coach suggestion: Unintentionally implies preceding statements were doubtful.',
-  just: 'Coach suggestion: Minimizes your credibility. State your recommendations assertively.',
-  so: 'Coach suggestion: Avoid opening every new thought with "so". Pause instead.',
+  just: 'Coach suggestion: Minimizes your credibility. State your points assertively.',
+  okay: 'Coach suggestion: Replace transition "okay" with a brief silent pause.',
+  yeah: 'Coach suggestion: Drop conversational "yeah" and deliver your next point cleanly.',
+  anyway: 'Coach suggestion: Use a clear transition phrase instead of "anyway".',
   right: 'Coach suggestion: Avoid checking for audience approval repeatedly.',
+  literally: 'Coach suggestion: Seldom literal; trimming it eliminates verbal clutter.',
+  honestly: 'Coach suggestion: Unintentionally implies preceding statements were doubtful.',
+  stuff: 'Coach suggestion: Too vague. Replace with specific nouns (e.g. "evidence", "findings", "materials").',
+  thing: 'Coach suggestion: Replace with a concrete noun to make your message vivid.',
 };
+
+// Core filler phrases always excluded from Repeated Words Inspector & Repeated words metric
+const CORE_REPEATED_EXCLUDED_FILLERS = [
+  'um',
+  'uh',
+  'er',
+  'ah',
+  'like',
+  'you know',
+  'basically',
+  'actually',
+  'matlab',
+  'toh',
+];
 
 // Intentional rhetorical emphasis phrases/patterns (never penalized)
 const EMPHATIC_DOUBLING_WORDS = new Set([
@@ -77,19 +89,19 @@ const EMPHATIC_DOUBLING_WORDS = new Set([
   'fast',
 ]);
 
-// Common functional stop words to exclude from general content word repetition
+// Common functional stop words to exclude from repeated words analysis
 const STOP_WORDS = new Set([
   'a', 'about', 'above', 'after', 'again', 'against', 'all', 'am', 'an', 'and', 'any', 'are',
   'as', 'at', 'be', 'because', 'been', 'before', 'being', 'below', 'between', 'both', 'but',
-  'by', 'could', 'did', 'do', 'does', 'doing', 'down', 'during', 'each', 'few', 'for', 'from',
+  'by', 'can', 'could', 'did', 'do', 'does', 'doing', 'down', 'during', 'each', 'few', 'for', 'from',
   'further', 'had', 'has', 'have', 'having', 'he', 'her', 'here', 'hers', 'herself', 'him',
-  'himself', 'his', 'how', 'i', 'if', 'in', 'into', 'is', 'it', 'its', 'itself', 'me', 'more',
+  'himself', 'his', 'how', 'i', "i'm", 'if', 'in', 'into', 'is', 'it', "it's", 'its', 'itself', 'me', 'more',
   'most', 'my', 'myself', 'no', 'nor', 'not', 'of', 'off', 'on', 'once', 'only', 'or', 'other',
   'ought', 'our', 'ours', 'ourselves', 'out', 'over', 'own', 'same', 'she', 'should',
   'some', 'such', 'than', 'that', 'the', 'their', 'theirs', 'them', 'themselves', 'then',
   'there', 'these', 'they', 'this', 'those', 'through', 'to', 'too', 'under', 'until', 'up',
   'very', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'while', 'who', 'whom',
-  'why', 'with', 'would', 'you', 'your', 'yours', 'yourself', 'yourselves',
+  'why', 'will', 'with', 'would', 'you', "you're", 'your', 'yours', 'yourself', 'yourselves',
 ]);
 
 export interface TextAnalysisResult {
@@ -115,11 +127,10 @@ function hasOverlap(spans: HighlightedSpan[], startIdx: number, endIdx: number):
 }
 
 export const LANGUAGE_FILLER_PACKS: Record<string, string[]> = {
-  en: [],
+  en: ['basically', 'actually', 'you know'],
   en_hi: ['matlab', 'yaani', 'toh', 'na', 'arrey'],
-  en_es: ['este', 'o sea', 'bueno', 'pues', 'entonces'],
-  en_fr: ['euh', 'ben', 'enfin', 'genre', 'voilà'],
-  en_de: ['also', 'sozusagen', 'quasi', 'halt', 'na ja'],
+  en_ta: ['vandhu', 'appo', 'enna', 'illa', 'aprom'],
+  other: ['euh', 'este', 'also', 'bueno'],
 };
 
 export function analyzeScriptAlignment(
@@ -347,16 +358,34 @@ export function analyzeTranscriptText(
 
   // 5. Identify Repeated Phrases across the presentation (2-3 word phrases used >= 2 times, excluding anaphora)
   const tokenPositions: { word: string; raw: string; startIdx: number; endIdx: number }[] = [];
-  const tokenRegex = /\b[a-zA-Z']{2,30}\b/g;
+  const tokenRegex = /\b[a-zA-Z'’]{2,30}\b/g;
   let tok: RegExpExecArray | null;
   while ((tok = tokenRegex.exec(cleanTranscript)) !== null) {
     tokenPositions.push({
-      word: tok[0].toLowerCase(),
+      word: tok[0].toLowerCase().replace(/’/g, "'"),
       raw: tok[0],
       startIdx: tok.index,
       endIdx: tok.index + tok[0].length,
     });
   }
+
+  const excludedFillerSet = new Set(
+    [...CORE_REPEATED_EXCLUDED_FILLERS, ...customFillers]
+      .map((f) => f.toLowerCase().trim())
+      .filter(Boolean)
+  );
+
+  const isExcludedFillerToken = (t: { word: string; startIdx: number; endIdx: number }): boolean => {
+    if (excludedFillerSet.has(t.word)) return true;
+    // Also exclude tokens falling inside a multi-word excluded filler span (e.g. "you know")
+    return highlightSpans.some(
+      (s) =>
+        s.type === 'filler' &&
+        t.startIdx >= s.startIdx &&
+        t.endIdx <= s.endIdx &&
+        excludedFillerSet.has(s.text.toLowerCase().trim())
+    );
+  };
 
   const phraseMap: Record<
     string,
@@ -370,8 +399,13 @@ export function analyzeTranscriptText(
     const between = cleanTranscript.slice(w1.endIdx, w2.startIdx);
     if (/[.!?]/.test(between)) continue;
 
-    // Require at least one non-stop content word or crutch phrase
-    if (STOP_WORDS.has(w1.word) && STOP_WORDS.has(w2.word)) continue;
+    // Require at least one non-stop, non-filler word
+    if (
+      (STOP_WORDS.has(w1.word) || isExcludedFillerToken(w1)) &&
+      (STOP_WORDS.has(w2.word) || isExcludedFillerToken(w2))
+    ) {
+      continue;
+    }
 
     const bigram = `${w1.word} ${w2.word}`;
     if (anaphoraOpeners.has(bigram)) continue; // intentional emphasis, do not penalize
@@ -393,14 +427,13 @@ export function analyzeTranscriptText(
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
 
-  // Highlight repeated phrases (>= 3 uses, or >= 2 uses if not an intentional theme) in Red
+  // Highlight repeated phrases (>= 3 uses) in Red
   let repeatedPhrasePenaltyTokens = 0;
   repeatedPhraseList.forEach((p) => {
     if (p.count >= 3) {
       repeatedPhrasePenaltyTokens += (p.count - 1) * 2;
     }
     p.occurrences.forEach((occ, idx) => {
-      // Highlight subsequent occurrences so the user sees where the phrase repeats
       if (idx > 0 && !hasOverlap(highlightSpans, occ.startIdx, occ.endIdx)) {
         highlightSpans.push({
           startIdx: occ.startIdx,
@@ -414,30 +447,36 @@ export function analyzeTranscriptText(
     });
   });
 
-  // 6. Detailed Repeated Words Breakdown (Crutch words & overused content words)
+  // 6. Detailed Repeated Words Breakdown (Crutch words >= 3 or general words >= 4 or >= 1% of all words)
+  // Excludes all filler words (core + custom) and common stopwords.
   const wordFrequencyMap: Record<
     string,
     { count: number; occurrences: { startIdx: number; endIdx: number }[] }
   > = {};
 
   tokenPositions.forEach((t) => {
-    const isCrutch = t.word in CRUTCH_WORDS_MAP;
-    const isStopWord = STOP_WORDS.has(t.word);
-
-    if (isCrutch || !isStopWord) {
-      if (!wordFrequencyMap[t.word]) {
-        wordFrequencyMap[t.word] = { count: 0, occurrences: [] };
-      }
-      wordFrequencyMap[t.word].count += 1;
-      wordFrequencyMap[t.word].occurrences.push({
-        startIdx: t.startIdx,
-        endIdx: t.endIdx,
-      });
+    if (isExcludedFillerToken(t) || STOP_WORDS.has(t.word)) {
+      return;
     }
+
+    if (!wordFrequencyMap[t.word]) {
+      wordFrequencyMap[t.word] = { count: 0, occurrences: [] };
+    }
+    wordFrequencyMap[t.word].count += 1;
+    wordFrequencyMap[t.word].occurrences.push({
+      startIdx: t.startIdx,
+      endIdx: t.endIdx,
+    });
   });
 
   const repeatedWordStats: RepeatedWordStat[] = Object.entries(wordFrequencyMap)
     .filter(([, data]) => data.count >= 2)
+    .filter(([word, data]) => {
+      const isCrutch = word in CRUTCH_WORDS_MAP;
+      if (isCrutch && data.count >= 3) return true;
+      const pct = wordCount > 0 ? (data.count / wordCount) * 100 : 0;
+      return data.count >= 4 || pct >= 1.0;
+    })
     .map(([word, data]) => {
       const isCrutch = word in CRUTCH_WORDS_MAP;
       let suggestion = CRUTCH_WORDS_MAP[word];
@@ -445,7 +484,7 @@ export function analyzeTranscriptText(
         if (data.count >= 4) {
           suggestion = `Used ${data.count} times. Consider synonyms to bring variety to your presentation.`;
         } else {
-          suggestion = `Repeated ${data.count} times across your speech.`;
+          suggestion = `Repeated ${data.count} times (${wordCount > 0 ? ((data.count / wordCount) * 100).toFixed(1) : '0'}% of words).`;
         }
       }
 
@@ -462,38 +501,35 @@ export function analyzeTranscriptText(
       };
     })
     .sort((a, b) => {
+      if (b.count !== a.count) return b.count - a.count;
       if (a.isCrutchWord !== b.isCrutchWord) {
         return a.isCrutchWord ? -1 : 1;
       }
-      return b.count - a.count;
+      return b.percentageOfSpeech - a.percentageOfSpeech;
     });
 
-  // Highlight overused repeated words (crutch words >= 2 or general words >= 3) in Red if not already highlighted
+  // Highlight and score ONLY the flagged repeated words list
   let repeatedWordPenaltyTokens = 0;
   repeatedWordStats.forEach((stat) => {
-    const isOverused = stat.isCrutchWord ? stat.count >= 2 : stat.count >= 3;
-    if (isOverused) {
-      // Extra uses beyond a natural 2 occurrences (or 1 for crutch words)
-      const baseline = stat.isCrutchWord ? 1 : 2;
-      repeatedWordPenaltyTokens += Math.max(0, stat.count - baseline);
+    const baseline = stat.isCrutchWord ? 1 : Math.min(2, stat.count - 1);
+    repeatedWordPenaltyTokens += Math.max(1, stat.count - baseline);
 
-      stat.occurrences.forEach((occ, idx) => {
-        if (idx >= baseline && !hasOverlap(highlightSpans, occ.startIdx, occ.endIdx)) {
-          highlightSpans.push({
-            startIdx: occ.startIdx,
-            endIdx: occ.endIdx,
-            type: 'repetition',
-            text: cleanTranscript.slice(occ.startIdx, occ.endIdx),
-            explanation: stat.isCrutchWord
-              ? `Overused crutch word: "${stat.word}" appears ${stat.count} times (${stat.percentageOfSpeech}% of words).`
-              : `Repeated word: "${stat.word}" appears ${stat.count} times (${stat.percentageOfSpeech}% of your presentation).`,
-            suggestion:
-              stat.coachingSuggestion ||
-              `Try substituting a synonym for "${stat.word}" to keep your language fresh.`,
-          });
-        }
-      });
-    }
+    stat.occurrences.forEach((occ, idx) => {
+      if (idx >= baseline && !hasOverlap(highlightSpans, occ.startIdx, occ.endIdx)) {
+        highlightSpans.push({
+          startIdx: occ.startIdx,
+          endIdx: occ.endIdx,
+          type: 'repetition',
+          text: cleanTranscript.slice(occ.startIdx, occ.endIdx),
+          explanation: stat.isCrutchWord
+            ? `Overused crutch word: "${stat.word}" appears ${stat.count} times (${stat.percentageOfSpeech}% of words).`
+            : `Flagged repeated word: "${stat.word}" appears ${stat.count} times (${stat.percentageOfSpeech}% of your presentation).`,
+          suggestion:
+            stat.coachingSuggestion ||
+            `Try substituting a synonym for "${stat.word}" to keep your language fresh.`,
+        });
+      }
+    });
   });
 
   // Sort highlight spans ascending
@@ -507,13 +543,10 @@ export function analyzeTranscriptText(
     .sort((a, b) => b.count - a.count);
 
   const falseStartsCount = falseStartList.length;
-  const totalNonIntentionalRepeatedTokens =
-    falseStartWordTokens + repeatedWordPenaltyTokens + Math.round(repeatedPhrasePenaltyTokens * 0.5);
-
   const repetitionPercentage =
     wordCount > 0
       ? Number(
-          Math.min(100, (totalNonIntentionalRepeatedTokens / wordCount) * 100).toFixed(1)
+          Math.min(100, (repeatedWordPenaltyTokens / wordCount) * 100).toFixed(1)
         )
       : 0;
 

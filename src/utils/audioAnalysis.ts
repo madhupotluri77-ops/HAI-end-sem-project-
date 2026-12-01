@@ -267,6 +267,83 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
   }
 }
 
+function writeWavString(view: DataView, offset: number, str: string) {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+/**
+ * Decodes audio via Web Audio API and re-encodes as mono 16 kHz 16-bit PCM WAV (audio/wav)
+ */
+export async function transcodeToMono16kWav(blob: Blob): Promise<Blob> {
+  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+  const audioCtx = new AudioContextClass();
+
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+    const targetRate = 16000;
+    const targetLength = Math.max(1, Math.ceil(decoded.duration * targetRate));
+
+    let monoSamples: Float32Array;
+    const OfflineCtx =
+      window.OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+
+    if (OfflineCtx) {
+      const offlineCtx = new OfflineCtx(1, targetLength, targetRate);
+      const source = offlineCtx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(offlineCtx.destination);
+      source.start(0);
+      const rendered = await offlineCtx.startRendering();
+      monoSamples = rendered.getChannelData(0);
+    } else {
+      const ch0 = decoded.getChannelData(0);
+      monoSamples = new Float32Array(targetLength);
+      const ratio = decoded.sampleRate / targetRate;
+      for (let i = 0; i < targetLength; i++) {
+        const idx = Math.min(ch0.length - 1, Math.floor(i * ratio));
+        monoSamples[i] = ch0[idx];
+      }
+    }
+
+    const dataByteLength = monoSamples.length * 2;
+    const wavBuffer = new ArrayBuffer(44 + dataByteLength);
+    const view = new DataView(wavBuffer);
+
+    writeWavString(view, 0, 'RIFF');
+    view.setUint32(4, 36 + dataByteLength, true);
+    writeWavString(view, 8, 'WAVE');
+
+    writeWavString(view, 12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, targetRate, true); // 16 kHz
+    view.setUint32(28, targetRate * 2, true); // Byte rate
+    view.setUint16(32, 2, true); // Block align
+    view.setUint16(34, 16, true); // 16-bit
+
+    writeWavString(view, 36, 'data');
+    view.setUint32(40, dataByteLength, true);
+
+    let offset = 44;
+    for (let i = 0; i < monoSamples.length; i++) {
+      const clamped = Math.max(-1, Math.min(1, monoSamples[i]));
+      const intSample = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+      view.setInt16(offset, Math.round(intSample), true);
+      offset += 2;
+    }
+
+    return new Blob([wavBuffer], { type: 'audio/wav' });
+  } finally {
+    if (audioCtx.state !== 'closed') {
+      audioCtx.close().catch(() => {});
+    }
+  }
+}
+
 /**
  * Converts a Blob to a Base64 string for API transmission
  */

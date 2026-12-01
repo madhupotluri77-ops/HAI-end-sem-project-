@@ -7,42 +7,37 @@ interface AudioUploaderProps {
   onAudioSelected: (file: File) => void;
 }
 
-const ACCEPTED_EXTENSIONS = [
+const ACCEPTED_EXTENSIONS = new Set([
   'mp3',
   'mpeg',
   'mpg',
   'mpga',
   'wav',
   'm4a',
+  'mp4',
   'aac',
   'webm',
   'ogg',
-  'oga',
   'opus',
   'flac',
-];
-
-const ACCEPTED_MIME_TYPES = new Set([
-  'audio/mpeg',
-  'audio/mp3',
-  'audio/mpg',
-  'audio/mpga',
-  'audio/wav',
-  'audio/wave',
-  'audio/x-wav',
-  'audio/m4a',
-  'audio/mp4',
-  'audio/x-m4a',
-  'audio/aac',
-  'audio/webm',
-  'audio/ogg',
-  'audio/vorbis',
-  'audio/oga',
-  'audio/opus',
-  'audio/flac',
-  'audio/x-flac',
-  'video/mpeg',
 ]);
+
+async function canBrowserDecodeAudio(file: File): Promise<boolean> {
+  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+  if (!AudioContextClass) return true;
+  const audioCtx = new AudioContextClass();
+  try {
+    const buf = await file.arrayBuffer();
+    await audioCtx.decodeAudioData(buf.slice(0));
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (audioCtx.state !== 'closed') {
+      audioCtx.close().catch(() => {});
+    }
+  }
+}
 
 export const AudioUploader: React.FC<AudioUploaderProps> = ({
   isOpen,
@@ -51,36 +46,42 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
 }) => {
   const [dragOver, setDragOver] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isCheckingDecode, setIsCheckingDecode] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
 
-  const handleFile = (file: File) => {
+  const handleFile = async (file: File) => {
     setError(null);
+    setSelectedFile(null);
+
     if (file.size === 0) {
-      setError('No audio detected in this file (0 bytes)');
-      return;
-    }
-
-    const ext = file.name.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase() || '';
-    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
-
-    const isExtensionValid = ACCEPTED_EXTENSIONS.includes(ext);
-    const isMimeValid =
-      ACCEPTED_MIME_TYPES.has(mime) ||
-      (mime.startsWith('audio/') && mime !== 'audio/');
-
-    if (!isExtensionValid && !isMimeValid) {
-      setError(
-        'Unsupported file format. Please upload an audio file (.mp3, .mpeg, .mpg, .mpga, .wav, .m4a, .aac, .webm, .ogg, .oga, .opus, or .flac).'
-      );
+      setError('No audio detected in this file (0 bytes).');
       return;
     }
 
     // Limit to 45MB
     if (file.size > 45 * 1024 * 1024) {
-      setError('File exceeds maximum allowed size (45MB). Please upload a smaller or compressed recording.');
+      setError('File exceeds maximum allowed size (45 MB). Please upload a smaller recording.');
+      return;
+    }
+
+    // Accept files strictly by extension, ignoring browser MIME type
+    const ext = file.name.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase() || '';
+    if (!ACCEPTED_EXTENSIONS.has(ext)) {
+      setError(
+        'Unsupported file extension. Accepted: .mp3, .mpeg, .mpg, .mpga, .wav, .m4a, .mp4, .aac, .webm, .ogg, .opus, .flac.'
+      );
+      return;
+    }
+
+    setIsCheckingDecode(true);
+    const decodable = await canBrowserDecodeAudio(file);
+    setIsCheckingDecode(false);
+
+    if (!decodable) {
+      setError('Could not read this audio. Please convert to MP3 or WAV.');
       return;
     }
 
@@ -91,25 +92,13 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
     e.preventDefault();
     setDragOver(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFile(e.dataTransfer.files[0]);
+      void handleFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleConfirm = () => {
     if (selectedFile) {
-      let finalFile: File = selectedFile;
-      const ext = selectedFile.name.match(/\.([a-zA-Z0-9]+)$/)?.[1]?.toLowerCase() || '';
-      if (ext === 'mpeg' || ext === 'mpg' || ext === 'mpga' || selectedFile.type === 'video/mpeg') {
-        try {
-          finalFile = new File([selectedFile], selectedFile.name, {
-            type: 'audio/mpeg',
-            lastModified: selectedFile.lastModified,
-          });
-        } catch {
-          // Keep original file if constructor fails
-        }
-      }
-      onAudioSelected(finalFile);
+      onAudioSelected(selectedFile);
       onClose();
     }
   };
@@ -157,21 +146,21 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="audio/*,.mp3,.mpeg,.mpg,.mpga,.wav,.m4a,.aac,.webm,.ogg,.oga,.opus,.flac"
+            accept=".mp3,.mpeg,.mpg,.mpga,.wav,.m4a,.mp4,.aac,.webm,.ogg,.opus,.flac"
             className="hidden"
             onChange={(e) => {
               if (e.target.files && e.target.files[0]) {
-                handleFile(e.target.files[0]);
+                void handleFile(e.target.files[0]);
               }
             }}
           />
 
           <FileAudio className="w-10 h-10 mx-auto text-indigo-500/80 mb-3" />
           <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">
-            Click to browse or drag & drop audio here
+            {isCheckingDecode ? 'Checking audio file...' : 'Click to browse or drag & drop audio here'}
           </p>
           <p className="text-xs text-stone-500 dark:text-stone-400 mt-1">
-            Supports .mp3, .mpeg, .mpg, .mpga, .wav, .m4a, .aac, .webm, .ogg, .oga, .opus, .flac (up to 45MB)
+            Supports .mp3, .mpeg, .mpg, .mpga, .wav, .m4a, .mp4, .aac, .webm, .ogg, .opus, .flac (up to 45 MB)
           </p>
         </div>
 
@@ -221,7 +210,7 @@ export const AudioUploader: React.FC<AudioUploaderProps> = ({
           </button>
           <button
             type="button"
-            disabled={!selectedFile}
+            disabled={!selectedFile || isCheckingDecode}
             onClick={handleConfirm}
             className="px-5 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-sm transition-transform active:scale-95"
           >

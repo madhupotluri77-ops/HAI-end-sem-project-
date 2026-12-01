@@ -1,4 +1,5 @@
 import React from 'react';
+import { DataQualityLevel } from '../utils/scoreCalculator';
 
 interface ScoreRingProps {
   score: number; // 0 - 100
@@ -6,9 +7,19 @@ interface ScoreRingProps {
   strokeWidth?: number;
   label?: string;
   subtitle?: string;
+  dataQuality?: DataQualityLevel;
 }
 
-export function getPerformanceLabel(score: number): 'Excellent' | 'Good' | 'Average' | 'Needs Improvement' {
+export function getPerformanceLabel(
+  score: number,
+  dataQuality: DataQualityLevel = 'High'
+): string {
+  if (dataQuality !== 'High') {
+    if (score >= 85) return 'Early Strong Signal';
+    if (score >= 70) return 'Preliminary Good';
+    if (score >= 55) return 'Developing Sample';
+    return 'Early Snapshot';
+  }
   if (score >= 85) return 'Excellent';
   if (score >= 70) return 'Good';
   if (score >= 55) return 'Average';
@@ -21,24 +32,32 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
   strokeWidth = 11,
   label = 'Overall Presentation Score',
   subtitle,
+  dataQuality = 'High',
 }) => {
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const clampedScore = Math.max(0, Math.min(100, Math.round(score)));
   const offset = circumference - (clampedScore / 100) * circumference;
-  const statusText = getPerformanceLabel(clampedScore);
+  const statusText = getPerformanceLabel(clampedScore, dataQuality);
 
-  // Determine color theme based on score
+  // Determine color theme based on score (soften harsh red to amber when dataQuality is Low/Medium)
   let strokeColor = '#10b981'; // emerald-500 (On Target)
   let textColor = 'text-emerald-600 dark:text-emerald-400';
   let badgeBg =
     'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800';
 
   if (clampedScore < 55) {
-    strokeColor = '#ef4444'; // red-500 (Needs Attention)
-    textColor = 'text-rose-600 dark:text-rose-400';
-    badgeBg =
-      'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+    if (dataQuality !== 'High') {
+      strokeColor = '#f59e0b';
+      textColor = 'text-amber-600 dark:text-amber-400';
+      badgeBg =
+        'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800';
+    } else {
+      strokeColor = '#ef4444'; // red-500 (Needs Attention)
+      textColor = 'text-rose-600 dark:text-rose-400';
+      badgeBg =
+        'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800';
+    }
   } else if (clampedScore < 70) {
     strokeColor = '#f59e0b'; // amber-500 (Needs Adjustment)
     textColor = 'text-amber-600 dark:text-amber-400';

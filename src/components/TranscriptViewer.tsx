@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { HighlightedSpan, RepeatedWordStat } from '../types/speech';
-import { FileText, Filter, X, Sparkles, Info } from 'lucide-react';
+import { FileText, Filter, X, Sparkles, Info, Check, Pencil } from 'lucide-react';
+import { ProvenanceLabel } from './ProvenanceLabel';
 
 interface TranscriptViewerProps {
   transcript: string;
@@ -11,6 +12,9 @@ interface TranscriptViewerProps {
   activeSelectedWord?: string | null;
   onClearSelectedWord?: () => void;
   repeatedWordStats?: RepeatedWordStat[];
+  isEdited?: boolean;
+  onExcludeFiller?: (word: string) => void;
+  onEditTranscriptSpan?: (span: HighlightedSpan, replacement: string) => void;
 }
 
 export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
@@ -22,9 +26,14 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
   activeSelectedWord,
   onClearSelectedWord,
   repeatedWordStats = [],
+  isEdited = false,
+  onExcludeFiller,
+  onEditTranscriptSpan,
 }) => {
   const [filter, setFilter] = useState<'all' | 'fillers' | 'repeats' | 'false_starts'>('all');
   const [selectedSpan, setSelectedSpan] = useState<HighlightedSpan | null>(null);
+  const [isEditingSpan, setIsEditingSpan] = useState(false);
+  const [editWordValue, setEditWordValue] = useState('');
 
   if (!transcript) {
     return (
@@ -184,9 +193,17 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
         <div className="flex items-center gap-2">
           <FileText className="w-4 h-4 text-stone-500" />
           <div>
-            <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
-              Transcript Analysis
-            </h4>
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                Transcript Analysis
+              </h4>
+              <ProvenanceLabel type="transcript" />
+              {isEdited && (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                  Edited (original preserved)
+                </span>
+              )}
+            </div>
             <p className="text-[11px] text-stone-500 dark:text-stone-400">
               Click any highlighted word or phrase to inspect why it was flagged.
             </p>
@@ -280,6 +297,10 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
               <span className="font-extrabold text-sm text-stone-900 dark:text-stone-100">
                 "{selectedSpan.text}"
               </span>
+              <ProvenanceLabel
+                type="code"
+                detail="Computed in code: Flagged automatically by deterministic filler, repetition, and false-start detection rules."
+              />
             </div>
             <p className="text-stone-700 dark:text-stone-300 leading-relaxed">
               {selectedSpan.explanation ||
@@ -295,11 +316,80 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
                 <span>{selectedSpan.suggestion}</span>
               </p>
             )}
+
+            {(onExcludeFiller || onEditTranscriptSpan) && (
+              <div className="pt-2 flex flex-wrap items-center gap-2">
+                {selectedSpan.type === 'filler' && onExcludeFiller && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onExcludeFiller(selectedSpan.text);
+                      setSelectedSpan(null);
+                      setIsEditingSpan(false);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 hover:border-indigo-300 text-[11px] font-semibold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
+                  >
+                    <Check className="w-3 h-3 text-emerald-500" />
+                    <span>Not a filler</span>
+                  </button>
+                )}
+
+                {onEditTranscriptSpan && !isEditingSpan && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditWordValue(selectedSpan.text);
+                      setIsEditingSpan(true);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 hover:border-indigo-300 text-[11px] font-semibold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3 text-indigo-500" />
+                    <span>Edit word</span>
+                  </button>
+                )}
+
+                {onEditTranscriptSpan && isEditingSpan && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      onEditTranscriptSpan(selectedSpan, editWordValue);
+                      setIsEditingSpan(false);
+                      setSelectedSpan(null);
+                    }}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      value={editWordValue}
+                      onChange={(e) => setEditWordValue(e.target.value)}
+                      placeholder="Replacement word (or empty to remove)"
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-600 text-[11px] text-stone-900 dark:text-stone-100 focus:outline-hidden focus:ring-1 focus:ring-indigo-500"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingSpan(false)}
+                      className="px-2 py-1 rounded-lg bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-[11px] font-semibold text-stone-600 dark:text-stone-300 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={() => setSelectedSpan(null)}
+            onClick={() => {
+              setSelectedSpan(null);
+              setIsEditingSpan(false);
+            }}
             className="p-1 rounded-lg text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-200/60 dark:hover:bg-stone-700/60 cursor-pointer"
             title="Close explanation"
           >
@@ -335,6 +425,12 @@ export const TranscriptViewer: React.FC<TranscriptViewerProps> = ({
             </div>
           )}
         </div>
+
+        <ProvenanceLabel
+          type="code"
+          align="right"
+          detail="Computed in code: Highlight counts and spans are detected deterministically from the verbatim transcript."
+        />
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Activity,
 } from 'lucide-react';
+import { ProvenanceLabel } from './ProvenanceLabel';
 
 interface ProgressScreenProps {
   attempts: SpeechAttempt[];
@@ -312,11 +313,14 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
                 <TrendingDown className="w-5 h-5" />
               )}
             </div>
-            <div>
-              <span className="text-xs font-semibold text-stone-500 dark:text-stone-400">
-                {t.label}
-              </span>
-              <p className="text-sm font-bold text-stone-900 dark:text-stone-100">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+                  {t.label}
+                </span>
+                <ProvenanceLabel type="code" align="right" />
+              </div>
+              <p className="text-sm font-bold text-stone-900 dark:text-stone-100 mt-0.5">
                 {t.text}
               </p>
             </div>
@@ -327,11 +331,15 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
       {/* Interactive Line Chart */}
       <div className="bg-white/90 dark:bg-stone-900/88 rounded-3xl p-6 border border-stone-200 dark:border-stone-800 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-100 dark:border-stone-800">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Activity className="w-4 h-4 text-stone-400" />
             <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
               Metric Trajectory
             </h3>
+            <ProvenanceLabel
+              type="code"
+              detail="Computed in code: All chart points and session trend highlights are calculated directly from your recorded attempts."
+            />
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 p-1 bg-stone-100 dark:bg-stone-800/80 rounded-xl text-xs">
@@ -442,8 +450,13 @@ export const ProgressScreen: React.FC<ProgressScreenProps> = ({
         </div>
 
         {/* Code-calculated insight sentence directly beneath chart */}
-        <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/60 text-xs sm:text-sm font-bold text-indigo-900 dark:text-indigo-200 text-center">
-          {chartSentence}
+        <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-900/60 text-xs sm:text-sm font-bold text-indigo-900 dark:text-indigo-200 flex flex-wrap items-center justify-center gap-2 text-center">
+          <span>{chartSentence}</span>
+          <ProvenanceLabel
+            type="code"
+            align="right"
+            detail="Computed in code: Trend delta calculated mathematically between your first and latest attempt."
+          />
         </div>
       </div>
 

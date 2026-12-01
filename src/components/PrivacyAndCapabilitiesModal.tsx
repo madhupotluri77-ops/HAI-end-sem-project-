@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { HelpCircle, Shield, Trash2, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 
 interface PrivacyAndCapabilitiesModalProps {
@@ -18,6 +18,14 @@ export const PrivacyAndCapabilitiesModal: React.FC<PrivacyAndCapabilitiesModalPr
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteSuccess, setDeleteSuccess] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setTab(defaultTab);
+      setConfirmDelete(false);
+      setDeleteSuccess(false);
+    }
+  }, [isOpen, defaultTab]);
+
   if (!isOpen) return null;
 
   const handleDelete = () => {
@@ -36,7 +44,7 @@ export const PrivacyAndCapabilitiesModal: React.FC<PrivacyAndCapabilitiesModalPr
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-5 right-5 p-2 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
+          className="absolute top-5 right-5 p-2 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 transition-colors cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
@@ -77,20 +85,23 @@ export const PrivacyAndCapabilitiesModal: React.FC<PrivacyAndCapabilitiesModalPr
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                 <span>What SpeakSharp Can Do</span>
               </h4>
-              <p>• Transcribe your speech audio verbatim, preserving natural fillers and stammers.</p>
-              <p>• Calculate exact speech pace (WPM), pause durations, and repeated phrases in code.</p>
-              <p>• pitch variation is measured from the audio frequencies (F0 tracking) to evaluate vocal dynamism.</p>
-              <p>• Highlight specific words and offer physical, actionable coaching tweaks for your next rehearsal.</p>
+              <p>• Count fillers and repeated words across your verbatim transcript.</p>
+              <p>• Measure speaking pace (WPM) and detect pauses over 1 second (as well as natural 0.5–2s pauses).</p>
+              <p>• Measure pitch variation directly from the audio signal alongside loudness and emphasis.</p>
+              <p>• Show where each happens in your transcript and audio waveform, plus short actionable cues.</p>
             </div>
 
             <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 space-y-1.5">
               <h4 className="font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span>Limitations &amp; Accuracy Notes</span>
+                <span>What SpeakSharp Can&apos;t Do</span>
               </h4>
-              <p>• Timestamps are approximate (speech recognition time-alignment has minor offsets of ~0.2s).</p>
-              <p>• SpeakSharp does not judge your personal accent; pronunciation clarity is based on consonant crispness and acoustic signal.</p>
-              <p>• Gemini only generates short coaching tips; all numbers and scores remain strictly calculated in code.</p>
+              <p>• Judge content quality, persuasiveness, argument logic, or genuine emotion.</p>
+              <p>• Score your accent or pronunciation — accent and pronunciation are never scored.</p>
+              <p>• Guarantee transcription accuracy with heavy accents or loud background noise (you can correct the transcript anytime).</p>
+              <p className="font-semibold text-amber-950 dark:text-amber-100 pt-0.5">
+                • Timestamps are approximate.
+              </p>
             </div>
           </div>
         ) : (

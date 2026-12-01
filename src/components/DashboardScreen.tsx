@@ -1,5 +1,12 @@
 import React, { useState, useRef } from 'react';
-import { SpeechAttempt, StudyGroup, QuestionnaireAnswers } from '../types/speech';
+import {
+  SpeechAttempt,
+  StudyGroup,
+  QuestionnaireAnswers,
+  CoachingLevel,
+  NegotiatedGoal,
+  HighlightedSpan,
+} from '../types/speech';
 import { TALK_TYPE_CONFIGS, formatTime } from '../config/talkTypes';
 import { PerformanceSummary } from './PerformanceSummary';
 import { PracticeComparison } from './PracticeComparison';
@@ -11,6 +18,7 @@ import { WaveformViewer } from './WaveformViewer';
 import { TranscriptViewer } from './TranscriptViewer';
 import { RepeatedWordsInspector } from './RepeatedWordsInspector';
 import { QuestionnaireCard } from './QuestionnaireCard';
+import { computeDataQuality } from '../utils/scoreCalculator';
 import {
   PlayCircle,
   BarChart2,
@@ -20,6 +28,7 @@ import {
   SlidersHorizontal,
   CheckCircle2,
   ArrowLeft,
+  HelpCircle,
 } from 'lucide-react';
 
 interface DashboardScreenProps {
@@ -31,7 +40,27 @@ interface DashboardScreenProps {
   onConfigureTarget?: () => void;
   onViewProgress: () => void;
   attemptsCount: number;
+  coachingLevel?: CoachingLevel;
+  onChangeCoachingLevel?: (level: CoachingLevel) => void;
+  committedMetricId?: string | null;
+  onSelectCommitment?: (metricId: string) => void;
+  onSaveNegotiatedGoal?: (goal: NegotiatedGoal) => void;
+  onDisagreeCue?: (metricId: string, reason: string) => void;
+  onMarkIntentional?: (metricId: string, issueName: string) => void;
+  onRateCue?: (metricId: string, rating: 'up' | 'down', reason?: string) => void;
+  suppressedRules?: Record<string, { count: number; name: string }>;
+  onUndoSuppression?: (issueType: string) => void;
+  onUndoAdaptiveTargets?: () => void;
+  onOpenCoachQuestions?: () => void;
+  onExcludeFiller?: (word: string) => void;
+  onEditTranscriptSpan?: (span: HighlightedSpan, replacement: string) => void;
 }
+
+const COACHING_LEVEL_TABS: { id: CoachingLevel; label: string }[] = [
+  { id: 'just_data', label: 'Just show data' },
+  { id: 'suggest', label: 'Suggest' },
+  { id: 'coach_me', label: 'Coach me' },
+];
 
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   attempt,
@@ -42,21 +71,39 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onConfigureTarget,
   onViewProgress,
   attemptsCount,
+  coachingLevel,
+  onChangeCoachingLevel,
+  committedMetricId,
+  onSelectCommitment,
+  onSaveNegotiatedGoal,
+  onDisagreeCue,
+  onMarkIntentional,
+  onRateCue,
+  suppressedRules,
+  onUndoSuppression,
+  onUndoAdaptiveTargets,
+  onOpenCoachQuestions,
+  onExcludeFiller,
+  onEditTranscriptSpan,
 }) => {
   const [showDetails, setShowDetails] = useState(false);
   const [activeSelectedWord, setActiveSelectedWord] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<'metrics' | 'repeated-words'>('metrics');
 
   const repeatedWordsRef = useRef<HTMLDivElement | null>(null);
+  const waveformRef = useRef<HTMLDivElement | null>(null);
   const transcriptRef = useRef<HTMLDivElement | null>(null);
+
+  const activeLevel: CoachingLevel = coachingLevel ?? attempt.coachingLevel ?? 'coach_me';
 
   const talkConfig = TALK_TYPE_CONFIGS[attempt.talkTypeId];
   const targetSec = attempt.targetDurationSeconds || talkConfig.targetDurationSeconds;
+  const dataQuality = computeDataQuality(attempt.audioDuration, targetSec);
 
-  // Practice alone mode: hide all coaching tips, metrics, and transcript; show only Recording saved
+  // Group B (Practice alone) mode: show no feedback, only a thank-you and the questionnaire
   if (studyGroup === 'Practice alone') {
     return (
-      <div className="max-w-xl mx-auto px-4 py-12 sm:py-16 animate-in fade-in duration-300">
+      <div className="max-w-2xl mx-auto px-4 py-10 sm:py-14 space-y-6 animate-in fade-in duration-300">
         <div className="bg-white/90 dark:bg-stone-900/88 rounded-3xl p-8 sm:p-10 border border-stone-200 dark:border-stone-800 shadow-sm text-center space-y-6">
           <div className="w-16 h-16 mx-auto rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
             <CheckCircle2 className="w-9 h-9" />
@@ -65,7 +112,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-center gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                Attempt #{attempt.attemptNumber} • {talkConfig.name}
+                Run #{attempt.attemptNumber} • {talkConfig.name}
               </span>
               {attempt.isDemo && (
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-200 dark:border-amber-900">
@@ -74,10 +121,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               )}
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-900 dark:text-stone-50">
-              Recording saved
+              Thank you for your recording!
             </h2>
             <p className="text-sm text-stone-500 dark:text-stone-400 max-w-md mx-auto">
-              Your rehearsal has been saved privately for this session. Coaching feedback is hidden in Practice alone mode.
+              Your rehearsal has been recorded and saved for this session. Please complete the short questionnaire below.
             </p>
           </div>
 
@@ -103,6 +150,13 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </button>
           </div>
         </div>
+
+        <QuestionnaireCard
+          attemptId={attempt.id}
+          attemptNumber={attempt.attemptNumber}
+          initialAnswers={attempt.questionnaire}
+          onSaveAnswers={onSaveQuestionnaire}
+        />
       </div>
     );
   }
@@ -115,6 +169,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const handleWordSelect = (word: string | null) => {
     setActiveSelectedWord(word);
     if (word) {
+      transcriptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const handleShowMeWhere = (metricId: string) => {
+    if (metricId === 'repetition') {
+      repeatedWordsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (metricId === 'pauses' || metricId === 'vocal_variation') {
+      waveformRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
       transcriptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   };
@@ -156,6 +220,38 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-0.5">
             Evaluation metrics, clarity review, transcript highlights, and tailored coaching from your rehearsal.
           </p>
+
+          {onChangeCoachingLevel && (
+            <div className="flex flex-wrap items-center gap-2 mt-3">
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                {COACHING_LEVEL_TABS.map((lvl) => (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    onClick={() => onChangeCoachingLevel(lvl.id)}
+                    className={`px-3 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                      activeLevel === lvl.id
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-300 hover:text-stone-900'
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                ))}
+              </div>
+
+              {activeLevel === 'coach_me' && onOpenCoachQuestions && (
+                <button
+                  type="button"
+                  onClick={onOpenCoachQuestions}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-900 hover:bg-amber-100 transition-colors cursor-pointer"
+                >
+                  <HelpCircle className="w-3 h-3" />
+                  <span>Coach reflection</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Header action buttons */}
@@ -199,7 +295,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       )}
 
       {/* Prominent Overall Presentation Performance Summary */}
-      <PerformanceSummary attempt={attempt} talkTypeName={talkConfig.name} />
+      <PerformanceSummary
+        attempt={attempt}
+        talkTypeName={talkConfig.name}
+        onUndoAdaptiveTargets={onUndoAdaptiveTargets}
+      />
 
       {/* Section View Tabs: Core 6 Metrics vs Repeated Words Inspector */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 dark:border-stone-800 pb-3">
@@ -248,17 +348,38 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {/* 6 Core Metric Cards */}
       {activeSection === 'metrics' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <MetricCard metric={attempt.metrics.duration} showDetails={showDetails} />
-          <MetricCard metric={attempt.metrics.pace} showDetails={showDetails} />
-          <MetricCard metric={attempt.metrics.fillers} showDetails={showDetails} />
+          <MetricCard
+            metric={attempt.metrics.duration}
+            showDetails={showDetails}
+            dataQuality={dataQuality.level}
+          />
+          <MetricCard
+            metric={attempt.metrics.pace}
+            showDetails={showDetails}
+            dataQuality={dataQuality.level}
+          />
+          <MetricCard
+            metric={attempt.metrics.fillers}
+            showDetails={showDetails}
+            dataQuality={dataQuality.level}
+          />
           <MetricCard
             metric={attempt.metrics.repetition}
             showDetails={showDetails}
             onInspect={handleInspectRepeatedWords}
             inspectLabel="Inspect repeated words"
+            dataQuality={dataQuality.level}
           />
-          <MetricCard metric={attempt.metrics.pauses} showDetails={showDetails} />
-          <MetricCard metric={attempt.metrics.vocalVariation} showDetails={showDetails} />
+          <MetricCard
+            metric={attempt.metrics.pauses}
+            showDetails={showDetails}
+            dataQuality={dataQuality.level}
+          />
+          <MetricCard
+            metric={attempt.metrics.vocalVariation}
+            showDetails={showDetails}
+            dataQuality={dataQuality.level}
+          />
         </div>
       )}
 
@@ -272,28 +393,48 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         />
       </div>
 
-      {/* Speech Clarity & Pronunciation */}
-      <ClarityPanel
-        clarity={attempt.clarityAnalysis}
-        onHighlightWord={(word) => handleWordSelect(word)}
-      />
+      {/* Speech Clarity & Pronunciation (Suggest & Coach me) */}
+      {activeLevel !== 'just_data' && (
+        <ClarityPanel
+          clarity={attempt.clarityAnalysis}
+          onHighlightWord={(word) => handleWordSelect(word)}
+        />
+      )}
 
-      {/* Personalized AI Feedback */}
-      <PersonalizedFeedbackPanel
+      {/* Personalized AI Feedback (Suggest & Coach me) */}
+      {activeLevel !== 'just_data' && (
+        <PersonalizedFeedbackPanel
+          attempt={attempt}
+          feedback={attempt.personalizedFeedback}
+        />
+      )}
+
+      {/* Top 2 Priority Cues (gated by coachingLevel inside TopThingsToFix) */}
+      <TopThingsToFix
+        tips={attempt.topCoachingTips}
         attempt={attempt}
-        feedback={attempt.personalizedFeedback}
+        onPracticeAgain={onPracticeAgain}
+        onShowMeWhere={handleShowMeWhere}
+        onDisagreeCue={onDisagreeCue}
+        onMarkIntentional={onMarkIntentional}
+        onRateCue={onRateCue}
+        committedMetricId={committedMetricId}
+        onSelectCommitment={onSelectCommitment}
+        onSaveNegotiatedGoal={onSaveNegotiatedGoal}
+        suppressedRules={suppressedRules}
+        onUndoSuppression={onUndoSuppression}
+        coachingLevel={activeLevel}
       />
-
-      {/* Top 2 Priority Cues */}
-      <TopThingsToFix tips={attempt.topCoachingTips} onPracticeAgain={onPracticeAgain} />
 
       {/* Waveform with marked pauses */}
-      <WaveformViewer
-        peaks={attempt.waveformPeaks}
-        pauses={attempt.pauses}
-        audioDuration={attempt.audioDuration}
-        audioUrl={attempt.audioUrl}
-      />
+      <div ref={waveformRef}>
+        <WaveformViewer
+          peaks={attempt.waveformPeaks}
+          pauses={attempt.pauses}
+          audioDuration={attempt.audioDuration}
+          audioUrl={attempt.audioUrl}
+        />
+      </div>
 
       {/* Transcript Analysis */}
       <div ref={transcriptRef}>
@@ -306,6 +447,9 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           activeSelectedWord={activeSelectedWord}
           onClearSelectedWord={() => setActiveSelectedWord(null)}
           repeatedWordStats={attempt.repeatedWordStats || []}
+          isEdited={attempt.isEdited}
+          onExcludeFiller={onExcludeFiller}
+          onEditTranscriptSpan={onEditTranscriptSpan}
         />
       </div>
 

@@ -14,6 +14,7 @@ export interface ErrorNotice {
   title: string;
   whatHappened: string;
   nextStep: string;
+  details?: string;
 }
 
 export interface QuestionnaireAnswers {
@@ -47,17 +48,36 @@ export interface AttemptCsvRow {
   goalMet?: string;
   intentionalIssuesCount?: number;
   editedWordsCount?: number;
+  coachingLevel?: CoachingLevel | '';
+  coachingStyle?: CoachingStyle | '';
+  targetMode?: TargetMode | '';
+  languageMix?: LanguageMix | '';
+  suppressedIssues?: string;
+  cueFeedback?: string;
+  pausesPerMinute?: number;
+  dataQuality?: string;
+  transcriptCorrectionsCount?: number;
+  disagreeCount?: number;
+  thumbsUpCount?: number;
+  thumbsDownCount?: number;
+  askCoachQuestionCount?: number;
+  predictedVsActualFillerGap?: number | '';
+  goalProposed?: string;
+  goalChosen?: string;
 }
 
 export type CoachingStyle = 'encouraging' | 'direct' | 'analytical';
 export type CoachingLevel = 'just_data' | 'suggest' | 'coach_me';
-export type LanguageMix = 'en' | 'en_hi' | 'en_es' | 'en_fr' | 'en_de';
+export type LanguageMix = 'en' | 'en_hi' | 'en_ta' | 'other';
+export type TargetMode = 'standard' | 'adaptive';
 
 export interface SetupOptions {
   customFillers: string[];
   languageMix: LanguageMix;
   coachingStyle: CoachingStyle;
   coachingLevel: CoachingLevel;
+  targetMode: TargetMode;
+  accentNoPenalty: boolean;
   scriptText?: string;
 }
 
@@ -67,7 +87,14 @@ export interface NegotiatedGoal {
   rawTarget: number;
   status: 'pending' | 'met' | 'not_met';
   originalProposal: string;
+  originalRawTarget?: number;
   deviationPercent?: number;
+  adjustmentType?: 'proposed' | 'easier' | 'harder' | 'custom';
+}
+
+export interface CueFeedbackEntry {
+  rating?: 'up' | 'down';
+  reason?: string;
 }
 
 export interface ScriptAnalysis {
@@ -257,4 +284,14 @@ export interface SpeechAttempt {
     previousTarget: number;
     newTarget: number;
   };
+  coachingLevel?: CoachingLevel;
+  coachingStyle?: CoachingStyle;
+  targetMode?: TargetMode;
+  languageMix?: LanguageMix;
+  customFillers?: string[];
+  suppressedIssues?: string[];
+  cueFeedback?: Record<string, CueFeedbackEntry>;
+  transcriptCorrectionsCount?: number;
+  askCoachQuestionsCount?: number;
+  excludedFillers?: string[];
 }

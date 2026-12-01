@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ClarityAnalysis, UnclearWordItem } from '../types/speech';
 import { Volume2, CheckCircle2, AlertTriangle, Info, Sparkles } from 'lucide-react';
+import { ProvenanceLabel } from './ProvenanceLabel';
 
 interface ClarityPanelProps {
   clarity?: ClarityAnalysis;
@@ -62,11 +63,17 @@ export const ClarityPanel: React.FC<ClarityPanelProps> = ({
             <Volume2 className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
-              Speech Clarity &amp; Pronunciation
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                Speech Clarity &amp; Pronunciation
+              </h3>
+              <ProvenanceLabel
+                type="ai"
+                detail="Written by AI: Speech clarity score, intelligibility summary, unclear words, and articulation suggestions evaluated by Gemini from your audio."
+              />
+            </div>
             <p className="text-xs text-stone-500 dark:text-stone-400">
-              Audio intelligibility and articulation review
+              Audio intelligibility and articulation notes (Note: accent and pronunciation are never scored in your presentation score)
             </p>
           </div>
         </div>
@@ -92,10 +99,13 @@ export const ClarityPanel: React.FC<ClarityPanelProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Potentially Unclear Words */}
         <div className="p-4 rounded-2xl bg-stone-50/80 dark:bg-stone-800/40 border border-stone-200/70 dark:border-stone-800 space-y-3">
-          <div className="flex items-center justify-between">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Potentially Unclear Words ({clarity.unclearWords.length})
-            </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                Potentially Unclear Words ({clarity.unclearWords.length})
+              </h4>
+              <ProvenanceLabel type="ai" />
+            </div>
             {clarity.unclearWords.length > 0 && (
               <span className="text-[11px] text-stone-400">Click word for tip</span>
             )}
@@ -152,10 +162,13 @@ export const ClarityPanel: React.FC<ClarityPanelProps> = ({
 
         {/* Pronunciation & Articulation Suggestions */}
         <div className="p-4 rounded-2xl bg-stone-50/80 dark:bg-stone-800/40 border border-stone-200/70 dark:border-stone-800 space-y-2.5">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400 flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Clarity &amp; Articulation Suggestions</span>
-          </h4>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
+              <span>Clarity &amp; Articulation Suggestions</span>
+            </h4>
+            <ProvenanceLabel type="ai" align="right" />
+          </div>
 
           {clarity.suggestions.length > 0 ? (
             <ul className="space-y-2 text-xs text-stone-700 dark:text-stone-300">

@@ -5,6 +5,7 @@ import { SpeechAttempt } from '../types/speech';
 interface AskCoachFloatingChatProps {
   currentAttempt: SpeechAttempt | null;
   previousAttempts: SpeechAttempt[];
+  onQuestionAsked?: () => void;
 }
 
 interface Message {
@@ -15,6 +16,7 @@ interface Message {
 export const AskCoachFloatingChat: React.FC<AskCoachFloatingChatProps> = ({
   currentAttempt,
   previousAttempts,
+  onQuestionAsked,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -35,6 +37,7 @@ export const AskCoachFloatingChat: React.FC<AskCoachFloatingChatProps> = ({
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setIsLoading(true);
+    onQuestionAsked?.();
 
     try {
       const currentRunData = currentAttempt

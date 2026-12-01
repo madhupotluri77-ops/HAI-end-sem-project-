@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { PauseEvent } from '../types/speech';
 import { formatTime } from '../config/talkTypes';
 import { Play, Pause, RotateCcw, Volume2, Info } from 'lucide-react';
+import { ProvenanceLabel } from './ProvenanceLabel';
 
 interface WaveformViewerProps {
   peaks: number[];
@@ -90,11 +91,15 @@ export const WaveformViewer: React.FC<WaveformViewerProps> = ({
       {/* Header with audio controls */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div>
-          <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+          <h4 className="text-sm font-bold text-stone-900 dark:text-stone-100 flex flex-wrap items-center gap-2">
             <span>Speech Waveform &amp; Pauses</span>
             <span className="text-[11px] font-normal px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400">
               {pauses.length} {pauses.length === 1 ? 'pause' : 'pauses'} &ge; 0.5s
             </span>
+            <ProvenanceLabel
+              type="code"
+              detail="Computed in code: Waveform amplitude peaks and silent pause boundaries (0.5s+, 2s+, 3s+) are measured directly from the decoded audio signal. Timestamps are approximate."
+            />
           </h4>
           <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
             Green marks natural pauses (0.5–2s), amber marks 2–3s pauses, and red marks pauses over 3s. Click waveform to seek.

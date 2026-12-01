@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Check, X } from 'lucide-react';
 
 interface ConsentModalProps {
@@ -16,65 +16,84 @@ export const ConsentModal: React.FC<ConsentModalProps> = ({
 }) => {
   const [agreed, setAgreed] = useState(false);
 
+  useEffect(() => {
+    if (isOpen) {
+      setAgreed(false);
+    }
+  }, [isOpen, participantId]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-stone-900 rounded-3xl max-w-lg w-full p-6 sm:p-7 border border-stone-200 dark:border-stone-800 shadow-2xl relative space-y-5">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="consent-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#14141A]/70"
+    >
+      <div className="bg-[#FFFFFF] text-[#14141A] rounded-[16px] max-w-lg w-full p-6 border border-[#14141A] relative space-y-6">
         <button
           type="button"
           onClick={onCancel}
-          className="absolute top-5 right-5 p-2 rounded-full hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 transition-colors"
+          aria-label="Close consent dialog"
+          className="setup-focus-ring absolute top-4 right-4 min-h-[48px] min-w-[48px] rounded-full border border-[#14141A] bg-[#FFF4E0] hover:bg-[#FFD23F]/40 text-[#14141A] flex items-center justify-center cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
-            <ShieldCheck className="w-6 h-6" />
+        <div className="flex items-center gap-3 pr-14">
+          <div className="w-12 h-12 rounded-[16px] bg-[#FFD23F]/40 border border-[#14141A] text-[#14141A] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-6 h-6 text-[#FF6B5B]" />
           </div>
           <div>
-            <h3 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+            <h3 id="consent-modal-title" className="text-[20px] font-bold text-[#14141A] leading-tight">
               Participant Consent &amp; Privacy
             </h3>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              Welcome, <strong className="text-stone-800 dark:text-stone-200">{participantId || 'Student'}</strong>. Please review before your first recording.
+            <p className="text-[14px] text-[#4A463F]">
+              Review once for <strong className="text-[#14141A]">{participantId || 'Student'}</strong> before recording.
             </p>
           </div>
         </div>
 
-        <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/80 text-xs text-stone-600 dark:text-stone-300 space-y-2.5 leading-relaxed">
+        <div className="p-4 rounded-[16px] bg-[#FFF4E0] border border-[#14141A] text-[16px] text-[#14141A] space-y-2 leading-relaxed">
           <p>
-            • <strong>What is recorded:</strong> Your spoken rehearsal audio is captured to measure pauses, speech pace, and vocal dynamics.
+            • <strong>What is recorded:</strong> Your speech audio is captured to measure pace, pauses, and vocal dynamics.
           </p>
           <p>
-            • <strong>Gemini Transcription:</strong> Audio is securely processed by Google Gemini to generate a verbatim transcript and clarity check.
+            • <strong>Gemini processing:</strong> Audio is processed by Gemini to create a verbatim transcript.
           </p>
           <p>
-            • <strong>Browser &amp; Session Storage:</strong> Your rehearsal recordings, transcripts, and evaluation scores remain in your browser session and your private student record.
+            • <strong>Browser privacy:</strong> Results stay in this browser and your private session record.
           </p>
           <p>
-            • <strong>Voluntary Participation:</strong> Practice is voluntary. You can delete your recordings and speech data at any time via the Privacy &amp; Data panel.
+            • <strong>Voluntary participation:</strong> You can stop or delete all your data at any time.
           </p>
         </div>
 
-        <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/60 cursor-pointer select-none">
+        <label
+          className={`setup-focus-ring flex items-start gap-3 p-4 rounded-[16px] cursor-pointer select-none transition-colors ${
+            agreed
+              ? 'border-2 border-[#14141A] bg-[#FFD23F]/35'
+              : 'border border-[#14141A] bg-[#FFFFFF] hover:bg-[#FFF4E0]'
+          }`}
+        >
           <input
             type="checkbox"
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
-            className="w-4 h-4 mt-0.5 rounded border-stone-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+            className="setup-focus-ring w-5 h-5 mt-0.5 accent-[#FF6B5B] cursor-pointer shrink-0"
           />
-          <span className="text-xs font-bold text-stone-800 dark:text-stone-200">
-            I agree to have my speech audio transcribed and evaluated for presentation coaching.
+          <span className="text-[16px] font-bold text-[#14141A] flex-1">
+            I agree to have my speech audio recorded and transcribed for coaching.
           </span>
+          {agreed && <Check className="w-5 h-5 text-[#FF6B5B] stroke-[3] shrink-0 mt-0.5" />}
         </label>
 
-        <div className="flex items-center justify-end gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2.5 rounded-full text-xs font-semibold text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+            className="setup-focus-ring min-h-[48px] px-6 rounded-full border border-[#14141A] bg-[#FFFFFF] hover:bg-[#FFF4E0] text-[16px] font-bold text-[#14141A] cursor-pointer"
           >
             Cancel
           </button>
@@ -84,10 +103,10 @@ export const ConsentModal: React.FC<ConsentModalProps> = ({
             onClick={() => {
               if (agreed) onAgree();
             }}
-            className="px-6 py-2.5 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md transition-all active:scale-95 flex items-center gap-1.5"
+            className="setup-focus-ring min-h-[48px] px-6 rounded-full bg-[#14141A] text-[#FFF4E0] disabled:opacity-40 disabled:cursor-not-allowed text-[16px] font-bold cursor-pointer flex items-center gap-2"
           >
-            <Check className="w-3.5 h-3.5" />
-            <span>Continue to Recording</span>
+            <Check className="w-4 h-4 text-[#FF6B5B] stroke-[3]" />
+            <span>Continue</span>
           </button>
         </div>
       </div>

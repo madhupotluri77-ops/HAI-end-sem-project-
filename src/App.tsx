@@ -9,6 +9,10 @@ import {
   PersonalizedFeedback,
   QuestionnaireAnswers,
   ErrorNotice,
+  SetupOptions,
+  CoachingLevel,
+  NegotiatedGoal,
+  HighlightedSpan,
 } from './types/speech';
 import { TALK_TYPE_CONFIGS, buildEffectiveTalkConfig } from './config/talkTypes';
 import { Navbar } from './components/Navbar';
@@ -18,13 +22,26 @@ import { DashboardScreen } from './components/DashboardScreen';
 import { ProgressScreen } from './components/ProgressScreen';
 import { CreatorDashboard } from './components/CreatorDashboard';
 import { AudioUploader } from './components/AudioUploader';
+import { PrivacyAndCapabilitiesModal } from './components/PrivacyAndCapabilitiesModal';
+import { PreVerdictCheckModal } from './components/PreVerdictCheckModal';
+import { ConsentModal } from './components/ConsentModal';
+import { AskCoachFloatingChat } from './components/AskCoachFloatingChat';
 import {
   PresentationRoomCanvas,
   RoomStation,
 } from './components/PresentationRoomCanvas';
-import { analyzeAudioBlob, blobToBase64 } from './utils/audioAnalysis';
-import { analyzeTranscriptText } from './utils/textAnalysis';
-import { computeSpeechScores } from './utils/scoreCalculator';
+import {
+  analyzeAudioBlob,
+  transcodeToMono16kWav,
+  blobToBase64,
+} from './utils/audioAnalysis';
+import { analyzeTranscriptText, LANGUAGE_FILLER_PACKS } from './utils/textAnalysis';
+import {
+  computeSpeechScores,
+  buildAdaptiveTalkConfig,
+  evaluateNegotiatedGoal,
+  recomputeAttemptWithConfig,
+} from './utils/scoreCalculator';
 import { createDemoSessions, createDemoAudioBlob } from './utils/demoData';
 
 class ErrorBoundary extends Component<
@@ -77,15 +94,41 @@ class StructuredAnalysisError extends Error {
   }
 }
 
+const readInitialStudyUrlParams = (): {
+  id: string;
+  group: StudyGroup;
+  locked: boolean;
+} => {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const id = (params.get('id') || '').trim();
+    const rawGroup = (params.get('group') || '').trim().toLowerCase();
+    const locked = Boolean(id || rawGroup);
+    const group: StudyGroup =
+      rawGroup === 'b' ||
+      rawGroup === 'practice alone' ||
+      rawGroup === 'practice_alone' ||
+      rawGroup === 'alone'
+        ? 'Practice alone'
+        : 'Coach';
+    return { id, group, locked };
+  } catch {
+    return { id: '', group: 'Coach', locked: false };
+  }
+};
+
 export default function App() {
+  const [initialUrlStudy] = useState(readInitialStudyUrlParams);
   const [mode, setMode] = useState<'student' | 'creator'>('student');
   // Student session token held strictly in React memory (never localStorage/sessionStorage)
   const studentTokenRef = useRef<string | null>(null);
   const tokenParticipantRef = useRef<string>('');
 
-  // Student session identity & settings
-  const [participantId, setParticipantId] = useState<string>('');
-  const [studyGroup, setStudyGroup] = useState<StudyGroup>('Coach');
+  // Student session identity & settings (from URL parameters if present)
+  const [participantId, setParticipantId] = useState<string>(initialUrlStudy.id);
+  const [studyGroup, setStudyGroup] = useState<StudyGroup>(initialUrlStudy.group);
+  const [urlLocked] = useState<boolean>(initialUrlStudy.locked);
+  const [researcherMode, setResearcherMode] = useState<boolean>(false);
   const [selectedTalkType, setSelectedTalkType] = useState<TalkTypeId>('pitch');
   const [targetDurationSeconds, setTargetDurationSeconds] = useState<number>(
     TALK_TYPE_CONFIGS.pitch.targetDurationSeconds
@@ -106,6 +149,38 @@ export default function App() {
 
   // Audio Upload Modal
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+
+  // Capabilities & Privacy Modal
+  const [capabilitiesModalTab, setCapabilitiesModalTab] = useState<
+    'capabilities' | 'privacy' | null
+  >(null);
+
+  // Setup configuration (custom fillers, language mix, coaching style & level, standard/adaptive targets)
+  const [setupOptions, setSetupOptions] = useState<SetupOptions>({
+    customFillers: [],
+    languageMix: 'en',
+    coachingStyle: 'encouraging',
+    coachingLevel: 'coach_me',
+    targetMode: 'standard',
+    accentNoPenalty: true,
+  });
+  const [committedMetricId, setCommittedMetricId] = useState<string | null>(null);
+  const [pendingRevealAttempt, setPendingRevealAttempt] =
+    useState<SpeechAttempt | null>(null);
+  const [awaitingRevealAttemptId, setAwaitingRevealAttemptId] =
+    useState<string | null>(null);
+  const [consentedParticipants, setConsentedParticipants] = useState<
+    Record<string, boolean>
+  >({});
+  const [consentPendingAction, setConsentPendingAction] = useState<
+    'record' | 'upload' | null
+  >(null);
+  const [intentionalRunsByIssue, setIntentionalRunsByIssue] = useState<
+    Record<string, { runIds: string[]; name: string }>
+  >({});
+  const [suppressedRules, setSuppressedRules] = useState<
+    Record<string, { count: number; name: string }>
+  >({});
 
   // 3D Presentation Room Explorer & camera station state
   const [isRoomExplorer, setIsRoomExplorer] = useState(false);
@@ -153,6 +228,9 @@ export default function App() {
     if (normalizedActive && normalizedNext !== normalizedActive) {
       studentTokenRef.current = null;
       tokenParticipantRef.current = '';
+      setIntentionalRunsByIssue({});
+      setSuppressedRules({});
+      setCommittedMetricId(null);
       if (attempts.length > 0 || currentAttempt !== null) {
         setAttempts([]);
         setCurrentAttempt(null);
@@ -254,6 +332,367 @@ export default function App() {
     }
   };
 
+  const handleDeleteAllStudentData = async () => {
+    const token = studentTokenRef.current;
+    if (token) {
+      try {
+        await fetch('/api/student/attempts', {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      } catch (err) {
+        console.warn('Could not delete server attempts:', err);
+      }
+    }
+    studentTokenRef.current = null;
+    tokenParticipantRef.current = '';
+    setAttempts([]);
+    setCurrentAttempt(null);
+    setPendingRevealAttempt(null);
+    setCommittedMetricId(null);
+    setIntentionalRunsByIssue({});
+    setSuppressedRules({});
+    setFailedAudioBlob(null);
+    setAnalysisError(null);
+    setCurrentScreen('setup');
+  };
+
+  const handleChangeCoachingLevel = (level: CoachingLevel) => {
+    setSetupOptions((prev) => ({ ...prev, coachingLevel: level }));
+    if (currentAttempt) {
+      const updated = { ...currentAttempt, coachingLevel: level };
+      setCurrentAttempt(updated);
+      setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    }
+  };
+
+  const handleSelectCommitment = (metricId: string) => {
+    setCommittedMetricId((prev) => (prev === metricId ? null : metricId));
+    if (!currentAttempt) return;
+    const tip = currentAttempt.topCoachingTips.find((t) => t.metricId === metricId);
+    const metric = Object.values(currentAttempt.metrics).find((m) => m.id === metricId);
+    if (!metric) return;
+
+    const updated: SpeechAttempt = {
+      ...currentAttempt,
+      negotiatedGoal: currentAttempt.negotiatedGoal?.metricId === metricId
+        ? currentAttempt.negotiatedGoal
+        : {
+            metricId: metric.id,
+            targetValue: tip?.goal || metric.targetDisplay,
+            rawTarget: metric.rawNumericValue,
+            status: 'pending',
+            originalProposal: tip?.goal || metric.targetDisplay,
+          },
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const handleSaveNegotiatedGoal = (goal: NegotiatedGoal) => {
+    setCommittedMetricId(goal.metricId);
+    if (!currentAttempt) return;
+    const updated: SpeechAttempt = {
+      ...currentAttempt,
+      negotiatedGoal: goal,
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const handleDisagreeCue = (metricId: string, reason: string) => {
+    if (!currentAttempt) return;
+    const entry = `${metricId}:${reason}`;
+    const existing = currentAttempt.disagreedIssues || [];
+    if (existing.includes(entry)) return;
+    const updated: SpeechAttempt = {
+      ...currentAttempt,
+      disagreedIssues: [...existing, entry],
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const handleRateCue = (
+    metricId: string,
+    rating: 'up' | 'down',
+    reason?: string
+  ) => {
+    if (!currentAttempt) return;
+    const updated: SpeechAttempt = {
+      ...currentAttempt,
+      cueFeedback: {
+        ...(currentAttempt.cueFeedback || {}),
+        [metricId]: { rating, reason },
+      },
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const recordIntentionalAcrossRuns = (
+    attemptId: string,
+    issueType: string,
+    issueName: string
+  ): Record<string, { count: number; name: string }> => {
+    const existingEntry = intentionalRunsByIssue[issueType];
+    const existingIds = existingEntry ? existingEntry.runIds : [];
+    const nextIds = existingIds.includes(attemptId)
+      ? existingIds
+      : [...existingIds, attemptId];
+
+    setIntentionalRunsByIssue((prev) => ({
+      ...prev,
+      [issueType]: { runIds: nextIds, name: issueName },
+    }));
+
+    let nextSuppressed = suppressedRules;
+    if (nextIds.length >= 2) {
+      nextSuppressed = {
+        ...suppressedRules,
+        [issueType]: { count: nextIds.length, name: issueName },
+      };
+      setSuppressedRules(nextSuppressed);
+    }
+    return nextSuppressed;
+  };
+
+  const handleMarkIntentional = (metricId: string, issueName: string) => {
+    if (!currentAttempt) return;
+    const existingIntentional = currentAttempt.intentionalIssues || [];
+    const nextIntentional = existingIntentional.includes(metricId)
+      ? existingIntentional
+      : [...existingIntentional, metricId];
+
+    const nextSuppressed = recordIntentionalAcrossRuns(
+      currentAttempt.id,
+      metricId,
+      issueName
+    );
+
+    const updated: SpeechAttempt = {
+      ...currentAttempt,
+      intentionalIssues: nextIntentional,
+      suppressedIssues: Object.keys(nextSuppressed),
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const handleUndoSuppression = (issueType: string) => {
+    const nextSuppressed = { ...suppressedRules };
+    delete nextSuppressed[issueType];
+    setSuppressedRules(nextSuppressed);
+
+    setIntentionalRunsByIssue((prev) => {
+      const next = { ...prev };
+      delete next[issueType];
+      return next;
+    });
+
+    if (currentAttempt) {
+      const updated: SpeechAttempt = {
+        ...currentAttempt,
+        suppressedIssues: Object.keys(nextSuppressed),
+      };
+      setCurrentAttempt(updated);
+      setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      void persistAttemptToServer(updated, updated.participantId || participantId);
+    }
+  };
+
+  const handleUndoAdaptiveTargets = () => {
+    setSetupOptions((prev) => ({ ...prev, targetMode: 'standard' }));
+    if (!currentAttempt) return;
+    const standardConfig = buildEffectiveTalkConfig(
+      currentAttempt.talkTypeId,
+      currentAttempt.targetDurationSeconds ||
+        TALK_TYPE_CONFIGS[currentAttempt.talkTypeId].targetDurationSeconds
+    );
+    const recomputed = recomputeAttemptWithConfig(
+      currentAttempt,
+      standardConfig,
+      currentAttempt.coachingStyle || setupOptions.coachingStyle
+    );
+    const updated: SpeechAttempt = {
+      ...recomputed,
+      adaptiveTargetNotice: undefined,
+      targetMode: 'standard',
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const handleQuestionAsked = () => {
+    if (!currentAttempt) return;
+    const updated: SpeechAttempt = {
+      ...currentAttempt,
+      askCoachQuestionsCount: (currentAttempt.askCoachQuestionsCount || 0) + 1,
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
+  const recomputeCurrentTranscriptCorrections = (
+    baseAttempt: SpeechAttempt,
+    nextTranscript: string,
+    nextExcludedFillers: string[],
+    markEdited: boolean
+  ) => {
+    const languageFillers =
+      LANGUAGE_FILLER_PACKS[baseAttempt.languageMix || setupOptions.languageMix] || [];
+    const customFillers = baseAttempt.customFillers || setupOptions.customFillers || [];
+    const combinedFillers = Array.from(new Set([...customFillers, ...languageFillers]));
+
+    const textMetrics = analyzeTranscriptText(
+      nextTranscript,
+      baseAttempt.audioDuration,
+      combinedFillers,
+      nextExcludedFillers
+    );
+
+    const effectiveConfig = buildEffectiveTalkConfig(
+      baseAttempt.talkTypeId,
+      baseAttempt.targetDurationSeconds ||
+        TALK_TYPE_CONFIGS[baseAttempt.talkTypeId].targetDurationSeconds
+    );
+
+    const draftAttempt: SpeechAttempt = {
+      ...baseAttempt,
+      originalTranscript:
+        baseAttempt.originalTranscript || (markEdited ? baseAttempt.transcript : undefined),
+      transcript: nextTranscript,
+      isEdited: markEdited || baseAttempt.isEdited,
+      excludedFillers: nextExcludedFillers,
+      transcriptCorrectionsCount: (baseAttempt.transcriptCorrectionsCount || 0) + 1,
+      wordCount: textMetrics.wordCount,
+      fillersCount: textMetrics.fillersCount,
+      fillersPerMinute: textMetrics.fillersPerMinute,
+      fillerList: textMetrics.fillerList,
+      repetitionsCount: textMetrics.repetitionsCount,
+      repetitionList: textMetrics.repetitionList,
+      falseStartsCount: textMetrics.falseStartsCount,
+      falseStartList: textMetrics.falseStartList,
+      repeatedPhrasesCount: textMetrics.repeatedPhrasesCount,
+      repeatedPhraseList: textMetrics.repeatedPhraseList,
+      intentionalRepetitionsCount: textMetrics.intentionalRepetitionsCount,
+      repetitionPercentage: textMetrics.repetitionPercentage,
+      repeatedWordStats: textMetrics.repeatedWordStats,
+      highlightSpans: textMetrics.highlightSpans,
+      metrics: {
+        ...baseAttempt.metrics,
+        pace: {
+          ...baseAttempt.metrics.pace,
+          rawNumericValue: textMetrics.wordsPerMinute,
+        },
+      },
+    };
+
+    const recomputed = recomputeAttemptWithConfig(
+      draftAttempt,
+      effectiveConfig,
+      baseAttempt.coachingStyle || setupOptions.coachingStyle
+    );
+
+    const finalAttempt: SpeechAttempt = {
+      ...recomputed,
+      topCoachingTips: recomputed.topCoachingTips.filter(
+        (tip) => !suppressedRules[tip.metricId]
+      ),
+    };
+
+    setCurrentAttempt(finalAttempt);
+    setAttempts((prev) => prev.map((a) => (a.id === finalAttempt.id ? finalAttempt : a)));
+    void persistAttemptToServer(finalAttempt, finalAttempt.participantId || participantId);
+  };
+
+  const handleExcludeFiller = (word: string) => {
+    if (!currentAttempt) return;
+    const normalized = word.trim().toLowerCase();
+    if (!normalized) return;
+    const existing = currentAttempt.excludedFillers || [];
+    const nextExcluded = existing.includes(normalized)
+      ? existing
+      : [...existing, normalized];
+    recomputeCurrentTranscriptCorrections(
+      currentAttempt,
+      currentAttempt.transcript,
+      nextExcluded,
+      false
+    );
+  };
+
+  const handleEditTranscriptSpan = (span: HighlightedSpan, replacement: string) => {
+    if (!currentAttempt) return;
+    const cleanRep = replacement.trim();
+    const before = currentAttempt.transcript.slice(0, span.startIdx);
+    const after = currentAttempt.transcript.slice(span.endIdx);
+    const nextTranscript = cleanRep
+      ? `${before}${cleanRep}${after}`
+      : `${before.replace(/\s+$/, '')} ${after.replace(/^\s+/, '')}`.trim();
+
+    recomputeCurrentTranscriptCorrections(
+      currentAttempt,
+      nextTranscript,
+      currentAttempt.excludedFillers || [],
+      true
+    );
+  };
+
+  const handleCompletePreVerdictCheck = (data: {
+    intentionalMetricId?: string | null;
+    predictedFillers: number;
+  }) => {
+    const target = pendingRevealAttempt || currentAttempt;
+    setPendingRevealAttempt(null);
+    setAwaitingRevealAttemptId(null);
+    if (!target) return;
+
+    const existingIntentional = target.intentionalIssues || [];
+    const nextIntentional =
+      data.intentionalMetricId && !existingIntentional.includes(data.intentionalMetricId)
+        ? [...existingIntentional, data.intentionalMetricId]
+        : existingIntentional;
+
+    let nextSuppressed = suppressedRules;
+    if (data.intentionalMetricId) {
+      const matchedTip = target.topCoachingTips.find(
+        (t) => t.metricId === data.intentionalMetricId
+      );
+      const label =
+        data.intentionalMetricId === 'pauses'
+          ? 'long pauses'
+          : matchedTip?.issue || data.intentionalMetricId;
+      nextSuppressed = recordIntentionalAcrossRuns(
+        target.id,
+        data.intentionalMetricId,
+        label
+      );
+    }
+
+    const nextTips = data.intentionalMetricId
+      ? target.topCoachingTips.filter((t) => t.metricId !== data.intentionalMetricId)
+      : target.topCoachingTips;
+
+    const updated: SpeechAttempt = {
+      ...target,
+      predictedFillers: data.predictedFillers,
+      intentionalIssues: nextIntentional,
+      suppressedIssues: Object.keys(nextSuppressed),
+      topCoachingTips: nextTips,
+    };
+    setCurrentAttempt(updated);
+    setAttempts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    void persistAttemptToServer(updated, updated.participantId || participantId);
+  };
+
   /**
    * Main speech processing pipeline:
    * 1. Decode audio & verify non-silent speech signal
@@ -276,46 +715,66 @@ export default function App() {
       // Step 1: Decode audio waveform, pauses & vocal variation
       setAnalysisStage('Measuring rhythm, pauses (0.5s+), pitch & vocal emphasis...');
       let audioMetrics;
+      let wavBlob: Blob;
       try {
         audioMetrics = await analyzeAudioBlob(audioBlob);
+        setAnalysisStage('Preparing mono 16 kHz WAV audio...');
+        wavBlob = await transcodeToMono16kWav(audioBlob);
       } catch {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
           title: 'Could Not Read Audio',
-          whatHappened: 'The recorded or uploaded audio could not be decoded.',
+          whatHappened: 'Could not read this audio. Please convert to MP3 or WAV.',
           nextStep:
-            'Please try recording again or upload a standard MP3, WAV, M4A, or WebM audio file.',
+            'Please convert this recording to MP3 or WAV, or try recording again.',
         });
       }
 
       if (audioMetrics.durationSeconds < 0.6 || audioMetrics.maxRms < 0.008) {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
-          title: 'No Audio Detected',
-          whatHappened:
-            'Your recording was silent or too brief for speech analysis.',
+          title: 'No speech detected.',
+          whatHappened: 'No speech detected.',
           nextStep:
             'Check that your microphone is unmuted, speak clearly close to the mic for at least a few seconds, or try the Demo Session.',
         });
       }
 
-      // Step 2: Gemini verbatim transcription with 503/429 retries (waits of 2s, 5s, 10s)
-      const base64Audio = await blobToBase64(audioBlob);
-      let cleanMime = audioBlob.type || 'audio/webm';
-      if (
-        (audioBlob instanceof File && /\.(mpeg|mpg|mpga)$/i.test(audioBlob.name)) ||
-        cleanMime === 'video/mpeg' ||
-        cleanMime === 'audio/mpg' ||
-        cleanMime === 'audio/mpga'
-      ) {
-        cleanMime = 'audio/mpeg';
-      }
+      // Step 2: Gemini verbatim transcription with mono 16 kHz WAV & 503/429 retries (2s, 5s, 10s)
+      const base64Audio = await blobToBase64(wavBlob);
+      const cleanMime = 'audio/wav';
+
+      const unwrapPlainMessage = (raw: unknown, fallback: string): string => {
+        let msg = typeof raw === 'string' && raw.trim() ? raw.trim() : fallback;
+        for (let i = 0; i < 3; i++) {
+          if (msg.startsWith('{') && msg.endsWith('}')) {
+            try {
+              const p = JSON.parse(msg);
+              const inner = p?.error?.message || p?.message;
+              if (typeof inner === 'string' && inner.trim()) {
+                msg = inner.trim();
+                continue;
+              }
+            } catch {
+              break;
+            }
+          }
+          break;
+        }
+        return msg.replace(/\{[\s\S]*\}/g, '').replace(/\s+/g, ' ').trim() || fallback;
+      };
 
       let transcript = '';
       let words: TranscriptWord[] = [];
       let transcriptionSuccess = false;
       let lastErrorNotice: ErrorNotice | null = null;
+      let forceFallbackModel = false;
       const RETRY_DELAYS_SEC = [2, 5, 10];
+
+      const languageFillers = LANGUAGE_FILLER_PACKS[setupOptions.languageMix] || [];
+      const combinedCustomFillers = Array.from(
+        new Set([...setupOptions.customFillers, ...languageFillers])
+      );
 
       for (let attempt = 0; attempt <= RETRY_DELAYS_SEC.length; attempt++) {
         if (attempt > 0) {
@@ -342,6 +801,9 @@ export default function App() {
             body: JSON.stringify({
               audioBase64: base64Audio,
               mimeType: cleanMime,
+              extraFillers: combinedCustomFillers,
+              languageMix: setupOptions.languageMix,
+              useFallback: forceFallbackModel,
             }),
           });
 
@@ -349,9 +811,19 @@ export default function App() {
 
           if (!response.ok) {
             const errData = await response.json().catch(() => ({}));
-            const status = response.status;
-            const isRetryable = status === 503 || status === 429;
+            const status = Number(errData.status) || response.status;
+            const cleanServerMsg = unwrapPlainMessage(
+              errData.error,
+              'The transcription service returned an error.'
+            );
 
+            if (status === 404 && !forceFallbackModel) {
+              forceFallbackModel = true;
+              attempt -= 1;
+              continue;
+            }
+
+            const isRetryable = status === 503 || status === 429;
             if (isRetryable && attempt < RETRY_DELAYS_SEC.length) {
               continue;
             }
@@ -359,10 +831,10 @@ export default function App() {
             throw new StructuredAnalysisError({
               kind: 'transcription_failed',
               title: 'Transcription Failed',
-              whatHappened:
-                errData.error || `The transcription service returned status ${response.status}.`,
+              whatHappened: 'We could not transcribe your recording right now.',
               nextStep:
-                'Your audio has been kept. Click "Retry transcription" below to try again, or use Try Demo Session Instead.',
+                'Your audio has been kept. Click "Retry transcription" below to try again.',
+              details: `Status ${status}: ${cleanServerMsg}`,
             });
           }
 
@@ -389,16 +861,17 @@ export default function App() {
                 'Uploading or transcribing your audio took too long or lost connection.',
               nextStep:
                 'Your audio has been kept. Check your connection and click "Retry transcription" below.',
+              details: `Status 408: ${unwrapPlainMessage(transcribeErr?.message, 'Request timed out or network unavailable.')}`,
             };
             break;
           }
           lastErrorNotice = {
             kind: 'transcription_failed',
             title: 'Transcription Failed',
-            whatHappened:
-              transcribeErr?.message || 'Could not reach the transcription service.',
+            whatHappened: 'We could not reach the transcription service.',
             nextStep:
-              'Your audio has been kept. Click "Retry transcription" below or use Try Demo Session Instead.',
+              'Your audio has been kept. Click "Retry transcription" below to try again.',
+            details: `Status 500: ${unwrapPlainMessage(transcribeErr?.message, 'Unexpected client network error.')}`,
           };
           break;
         }
@@ -413,25 +886,42 @@ export default function App() {
           title: 'Transcription Failed',
           whatHappened: 'Transcription could not be completed after all retries.',
           nextStep:
-            'Your audio has been kept. Click "Retry transcription" below or try again in a moment.',
+            'Your audio has been kept. Click "Retry transcription" below to try again.',
+          details: 'Status 503: Service temporarily unavailable after retries.',
         });
       }
 
-      if (!transcript || transcript.trim().length === 0) {
+      const spokenWords = (transcript || '').match(/\b[a-zA-Z0-9']+\b/g) || [];
+      if (!transcript || spokenWords.length === 0) {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
-          title: 'No Speech Detected',
-          whatHappened:
-            'Gemini did not detect any spoken words in this recording.',
+          title: 'No speech detected.',
+          whatHappened: 'No speech detected.',
           nextStep:
             'Move closer to your microphone, speak clearly, and record again — or try the Demo Session.',
         });
       }
 
-      // Step 3: Compute repeatable metrics in code
+      // Step 3: Compute repeatable metrics in code (using Standard or Adaptive targets + custom/language fillers)
       setAnalysisStage('Calculating pace, fillers, repetition & overall score...');
-      const textMetrics = analyzeTranscriptText(transcript, audioMetrics.durationSeconds);
-      const scoreResult = computeSpeechScores(talkConfig, audioMetrics, textMetrics);
+      const realPreviousAttempts = attempts.filter((a) => !a.isDemo);
+      const adaptiveResult =
+        setupOptions.targetMode === 'adaptive'
+          ? buildAdaptiveTalkConfig(talkConfig, realPreviousAttempts)
+          : { config: talkConfig, notice: undefined };
+      const effectiveTalkConfig = adaptiveResult.config;
+
+      const textMetrics = analyzeTranscriptText(
+        transcript,
+        audioMetrics.durationSeconds,
+        combinedCustomFillers
+      );
+      const scoreResult = computeSpeechScores(
+        effectiveTalkConfig,
+        audioMetrics,
+        textMetrics,
+        setupOptions.coachingStyle
+      );
 
       // Step 4: Parallel AI Coaching + Personalized Feedback & Clarity/Pronunciation Analysis
       setAnalysisStage('Evaluating clarity & generating personalized coaching feedback...');
@@ -483,11 +973,12 @@ export default function App() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            talkType: talkConfig.name,
-            targetDuration: talkConfig.targetDurationSeconds,
+            talkType: effectiveTalkConfig.name,
+            targetDuration: effectiveTalkConfig.targetDurationSeconds,
             weakestMetrics: weakestCandidates,
             allMetrics: allMetricsSummary,
             transcript,
+            coachingStyle: setupOptions.coachingStyle,
           }),
         }),
         fetch('/api/analyze-clarity', {
@@ -556,6 +1047,11 @@ export default function App() {
           errJson.error || 'Speech clarity analysis service returned an error.';
       }
 
+      // Filter out any issue types that the user marked intentional in 2+ prior runs
+      const filteredCoachingTips = coachingTips.filter(
+        (tip) => !suppressedRules[tip.metricId]
+      );
+
       const localAttempt: SpeechAttempt = {
         id: `attempt-${Date.now()}`,
         participantId: activePid,
@@ -572,7 +1068,7 @@ export default function App() {
         metrics: scoreResult.metrics,
         overallScore: scoreResult.overallScore,
         weakestMetricIds: scoreResult.weakestMetricIds,
-        topCoachingTips: coachingTips,
+        topCoachingTips: filteredCoachingTips,
         pauses: audioMetrics.pauses,
         longestPauseSeconds: audioMetrics.longestPauseSeconds,
         totalLongPauses: audioMetrics.totalLongPauses,
@@ -601,14 +1097,36 @@ export default function App() {
         highlightSpans: textMetrics.highlightSpans,
         clarityAnalysis,
         personalizedFeedback,
+        adaptiveTargetNotice: adaptiveResult.notice,
+        coachingLevel: setupOptions.coachingLevel,
+        coachingStyle: setupOptions.coachingStyle,
+        targetMode: setupOptions.targetMode,
+        languageMix: setupOptions.languageMix,
+        customFillers: setupOptions.customFillers,
+        suppressedIssues: Object.keys(suppressedRules),
       };
+
+      const prevAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : null;
+      if (prevAttempt?.negotiatedGoal) {
+        const evalRes = evaluateNegotiatedGoal(
+          prevAttempt.negotiatedGoal,
+          localAttempt,
+          effectiveTalkConfig
+        );
+        localAttempt.goalMet = evalRes.met;
+      }
 
       const savedAttempt = await persistAttemptToServer(localAttempt, activePid);
       setAttempts((prev) => [...prev, savedAttempt]);
       setCurrentAttempt(savedAttempt);
+      setCommittedMetricId(null);
       setFailedAudioBlob(null);
       setIsAnalysing(false);
       setCurrentScreen('dashboard');
+      if (studyGroup === 'Coach') {
+        setPendingRevealAttempt(savedAttempt);
+        setAwaitingRevealAttemptId(savedAttempt.id);
+      }
     } catch (err: any) {
       console.error('Speech analysis failed:', err);
       setFailedAudioBlob(audioBlob);
@@ -769,11 +1287,32 @@ export default function App() {
                   targetDurationSeconds={targetDurationSeconds}
                   onChangeTargetDuration={setTargetDurationSeconds}
                   onStartRecording={() => {
+                    const key = (participantId.trim() || 'Student').toLowerCase();
+                    if (!consentedParticipants[key]) {
+                      setConsentPendingAction('record');
+                      return;
+                    }
                     setAnalysisError(null);
                     setCurrentScreen('record');
                   }}
-                  onOpenUpload={() => setIsUploadOpen(true)}
+                  onOpenUpload={() => {
+                    const key = (participantId.trim() || 'Student').toLowerCase();
+                    if (!consentedParticipants[key]) {
+                      setConsentPendingAction('upload');
+                      return;
+                    }
+                    setIsUploadOpen(true);
+                  }}
                   onTryDemo={handleTryDemo}
+                  onOpenCapabilities={() => setCapabilitiesModalTab('capabilities')}
+                  setupOptions={setupOptions}
+                  onChangeSetupOptions={setSetupOptions}
+                  onDeleteAllData={handleDeleteAllStudentData}
+                  hasAttempts={attempts.length > 0}
+                  realAttemptsCount={attempts.filter((a) => !a.isDemo).length}
+                  urlLocked={urlLocked}
+                  researcherMode={researcherMode}
+                  onToggleResearcherMode={() => setResearcherMode((prev) => !prev)}
                 />
               )}
 
@@ -802,26 +1341,58 @@ export default function App() {
 
               {currentScreen === 'dashboard' &&
                 (currentAttempt ? (
-                  (() => {
-                    const currentIdx = attempts.findIndex(
-                      (a) => a.id === currentAttempt.id
-                    );
-                    const previousAttempt =
-                      currentIdx > 0 ? attempts[currentIdx - 1] : null;
+                  awaitingRevealAttemptId === currentAttempt.id ? (
+                    <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-3">
+                      <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">
+                        Analysis ready
+                      </h2>
+                      <p className="text-sm text-stone-500 dark:text-stone-400">
+                        Complete the quick filler prediction check to reveal your results.
+                      </p>
+                    </div>
+                  ) : (
+                    (() => {
+                      const currentIdx = attempts.findIndex(
+                        (a) => a.id === currentAttempt.id
+                      );
+                      const previousAttempt =
+                        currentIdx > 0 ? attempts[currentIdx - 1] : null;
 
-                    return (
-                      <DashboardScreen
-                        attempt={currentAttempt}
-                        previousAttempt={previousAttempt}
-                        studyGroup={studyGroup}
-                        onSaveQuestionnaire={handleSaveQuestionnaire}
-                        onPracticeAgain={() => setCurrentScreen('record')}
-                        onConfigureTarget={() => setCurrentScreen('setup')}
-                        onViewProgress={() => setCurrentScreen('progress')}
-                        attemptsCount={attempts.length}
-                      />
-                    );
-                  })()
+                      return (
+                        <DashboardScreen
+                          attempt={currentAttempt}
+                          previousAttempt={previousAttempt}
+                          studyGroup={studyGroup}
+                          onSaveQuestionnaire={handleSaveQuestionnaire}
+                          onPracticeAgain={() => {
+                            const key = (participantId.trim() || 'Student').toLowerCase();
+                            if (!consentedParticipants[key]) {
+                              setConsentPendingAction('record');
+                              return;
+                            }
+                            setCurrentScreen('record');
+                          }}
+                          onConfigureTarget={() => setCurrentScreen('setup')}
+                          onViewProgress={() => setCurrentScreen('progress')}
+                          attemptsCount={attempts.length}
+                          coachingLevel={setupOptions.coachingLevel}
+                          onChangeCoachingLevel={handleChangeCoachingLevel}
+                          committedMetricId={committedMetricId}
+                          onSelectCommitment={handleSelectCommitment}
+                          onSaveNegotiatedGoal={handleSaveNegotiatedGoal}
+                          onDisagreeCue={handleDisagreeCue}
+                          onMarkIntentional={handleMarkIntentional}
+                          onRateCue={handleRateCue}
+                          suppressedRules={suppressedRules}
+                          onUndoSuppression={handleUndoSuppression}
+                          onUndoAdaptiveTargets={handleUndoAdaptiveTargets}
+                          onOpenCoachQuestions={() => setPendingRevealAttempt(currentAttempt)}
+                          onExcludeFiller={handleExcludeFiller}
+                          onEditTranscriptSpan={handleEditTranscriptSpan}
+                        />
+                      );
+                    })()
+                  )
                 ) : (
                   <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
                     <h2 className="text-xl font-bold text-stone-900 dark:text-stone-100">
@@ -857,11 +1428,60 @@ export default function App() {
           )}
         </main>
 
+        {/* Consent Modal (once per participant ID before first recording) */}
+        <ConsentModal
+          isOpen={consentPendingAction !== null}
+          participantId={participantId.trim() || 'Student'}
+          onAgree={() => {
+            const key = (participantId.trim() || 'Student').toLowerCase();
+            setConsentedParticipants((prev) => ({ ...prev, [key]: true }));
+            const nextAction = consentPendingAction;
+            setConsentPendingAction(null);
+            if (nextAction === 'record') {
+              setAnalysisError(null);
+              setCurrentScreen('record');
+            } else if (nextAction === 'upload') {
+              setIsUploadOpen(true);
+            }
+          }}
+          onCancel={() => setConsentPendingAction(null)}
+        />
+
+        {/* Coach Reflection / Pre-Verdict Questions Modal */}
+        {pendingRevealAttempt && (
+          <PreVerdictCheckModal
+            attempt={pendingRevealAttempt}
+            isOpen={true}
+            onComplete={handleCompletePreVerdictCheck}
+          />
+        )}
+
+        {/* Ask Your Coach Q&A (Coach me level only) */}
+        {mode === 'student' &&
+          studyGroup === 'Coach' &&
+          setupOptions.coachingLevel === 'coach_me' &&
+          currentScreen === 'dashboard' &&
+          currentAttempt && (
+            <AskCoachFloatingChat
+              currentAttempt={currentAttempt}
+              previousAttempts={attempts}
+              onQuestionAsked={handleQuestionAsked}
+            />
+          )}
+
         {/* Audio File Upload Modal */}
         <AudioUploader
           isOpen={isUploadOpen}
           onClose={() => setIsUploadOpen(false)}
           onAudioSelected={handleProcessAudio}
+        />
+
+        {/* Capabilities & Privacy Modal */}
+        <PrivacyAndCapabilitiesModal
+          isOpen={capabilitiesModalTab !== null}
+          onClose={() => setCapabilitiesModalTab(null)}
+          onDeleteAllData={handleDeleteAllStudentData}
+          defaultTab={capabilitiesModalTab || 'capabilities'}
         />
 
         {/* Footer */}
@@ -870,7 +1490,25 @@ export default function App() {
             isRoomExplorer ? 'opacity-0 pointer-events-none' : 'opacity-100'
           }`}
         >
-          <p>Transcription, clarity review, and coaching powered by Gemini</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4">
+            <span>Transcription, clarity review, and coaching powered by Gemini</span>
+            <span className="text-stone-300 dark:text-stone-700">•</span>
+            <button
+              type="button"
+              onClick={() => setCapabilitiesModalTab('capabilities')}
+              className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+            >
+              What SpeakSharp can &amp; can&apos;t do
+            </button>
+            <span className="text-stone-300 dark:text-stone-700">•</span>
+            <button
+              type="button"
+              onClick={() => setCapabilitiesModalTab('privacy')}
+              className="font-semibold text-stone-600 dark:text-stone-300 hover:underline cursor-pointer"
+            >
+              Privacy &amp; data
+            </button>
+          </div>
         </footer>
       </div>
     </ErrorBoundary>

@@ -1,7 +1,9 @@
 import React from 'react';
 import { SpeechAttempt } from '../types/speech';
-import { formatTime } from '../config/talkTypes';
-import { TrendingUp, TrendingDown, Minus, GitCompare } from 'lucide-react';
+import { formatTime, TALK_TYPE_CONFIGS } from '../config/talkTypes';
+import { evaluateNegotiatedGoal } from '../utils/scoreCalculator';
+import { TrendingUp, TrendingDown, Minus, GitCompare, Target, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { ProvenanceLabel } from './ProvenanceLabel';
 
 interface PracticeComparisonProps {
   currentAttempt: SpeechAttempt;
@@ -144,9 +146,15 @@ export const PracticeComparison: React.FC<PracticeComparisonProps> = ({
             <GitCompare className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-stone-50">
-              Practice Comparison: Run #{previousAttempt.attemptNumber} vs Run #{currentAttempt.attemptNumber}
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base sm:text-lg font-extrabold text-stone-900 dark:text-stone-50">
+                Practice Comparison: Run #{previousAttempt.attemptNumber} vs Run #{currentAttempt.attemptNumber}
+              </h3>
+              <ProvenanceLabel
+                type="code"
+                detail="Computed in code: Score deltas and pace, filler, duration, and vocal changes are calculated directly from both runs."
+              />
+            </div>
             <p className="text-xs text-stone-500 dark:text-stone-400">
               {improvedCount} improved • {declinedCount} declined compared to your previous rehearsal
             </p>
@@ -259,6 +267,128 @@ export const PracticeComparison: React.FC<PracticeComparisonProps> = ({
           );
         })}
       </div>
+
+      {/* Since Last Time Summary (computed in code: per-minute changes, top crutch word, last goal met) */}
+      {(() => {
+        const currMin = Math.max(0.25, currentAttempt.audioDuration / 60);
+        const prevMin = Math.max(0.25, previousAttempt.audioDuration / 60);
+
+        const currRepeatsPerMin = Number((currentAttempt.repetitionsCount / currMin).toFixed(1));
+        const prevRepeatsPerMin = Number((previousAttempt.repetitionsCount / prevMin).toFixed(1));
+        const repeatsPerMinDelta = Number((currRepeatsPerMin - prevRepeatsPerMin).toFixed(1));
+
+        const currLongPausesPerMin = Number((currentAttempt.totalLongPauses / currMin).toFixed(1));
+        const prevLongPausesPerMin = Number((previousAttempt.totalLongPauses / prevMin).toFixed(1));
+        const longPausesPerMinDelta = Number((currLongPausesPerMin - prevLongPausesPerMin).toFixed(1));
+
+        const fillersPerMinDelta = Number(
+          (currentAttempt.fillersPerMinute - previousAttempt.fillersPerMinute).toFixed(1)
+        );
+
+        const crutchCandidates = (currentAttempt.repeatedWordStats || [])
+          .filter((w) => w.isCrutchWord)
+          .sort((a, b) => b.count - a.count);
+        const topCrutch = crutchCandidates[0]
+          ? { word: crutchCandidates[0].word, count: crutchCandidates[0].count }
+          : currentAttempt.fillerList?.[0]
+            ? { word: currentAttempt.fillerList[0].word, count: currentAttempt.fillerList[0].count }
+            : null;
+
+        const prevCrutchCount = topCrutch
+          ? (previousAttempt.repeatedWordStats || []).find(
+              (w) => w.word.toLowerCase() === topCrutch.word.toLowerCase()
+            )?.count ??
+            (previousAttempt.fillerList || []).find(
+              (f) => f.word.toLowerCase() === topCrutch.word.toLowerCase()
+            )?.count ??
+            0
+          : 0;
+
+        const prevGoal = previousAttempt.negotiatedGoal;
+        const goalEval = prevGoal
+          ? evaluateNegotiatedGoal(
+              prevGoal,
+              currentAttempt,
+              TALK_TYPE_CONFIGS[currentAttempt.talkTypeId]
+            )
+          : null;
+
+        return (
+          <div className="p-4 rounded-2xl bg-stone-50/90 dark:bg-stone-800/40 border border-stone-200/80 dark:border-stone-800 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold uppercase tracking-wider text-stone-600 dark:text-stone-300">
+                Since Last Time
+              </span>
+              <ProvenanceLabel
+                type="code"
+                align="right"
+                detail="Computed in code: Per-minute rate changes, top crutch word, and previous goal evaluation."
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Per-minute changes */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+                  Per-minute changes
+                </span>
+                <p className="text-stone-800 dark:text-stone-200 font-medium">
+                  Fillers: {fillersPerMinDelta > 0 ? '+' : ''}
+                  {fillersPerMinDelta}/min • Pace: {paceRawDelta > 0 ? '+' : ''}
+                  {paceRawDelta} WPM • Repeats: {repeatsPerMinDelta > 0 ? '+' : ''}
+                  {repeatsPerMinDelta}/min • Long pauses: {longPausesPerMinDelta > 0 ? '+' : ''}
+                  {longPausesPerMinDelta}/min
+                </p>
+              </div>
+
+              {/* Top crutch word */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+                  Top crutch word
+                </span>
+                <p className="text-stone-800 dark:text-stone-200 font-medium">
+                  {topCrutch ? (
+                    <>
+                      <strong>&quot;{topCrutch.word}&quot;</strong> ({topCrutch.count}×
+                      {prevCrutchCount > 0 ? `, prev ${prevCrutchCount}×` : ''})
+                    </>
+                  ) : (
+                    'None detected'
+                  )}
+                </p>
+              </div>
+
+              {/* Whether last goal was met */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 flex items-center gap-1">
+                  <Target className="w-3 h-3 text-indigo-500" />
+                  <span>Previous goal</span>
+                </span>
+                {goalEval ? (
+                  <p
+                    className={`font-semibold flex items-center gap-1 ${
+                      goalEval.met
+                        ? 'text-emerald-700 dark:text-emerald-300'
+                        : 'text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    {goalEval.met ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{goalEval.summary}</span>
+                  </p>
+                ) : (
+                  <p className="text-stone-500 dark:text-stone-400">
+                    No goal locked on Run #{previousAttempt.attemptNumber}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </section>
   );
 };

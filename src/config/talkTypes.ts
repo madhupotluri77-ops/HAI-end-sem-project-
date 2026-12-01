@@ -11,8 +11,8 @@ export const TALK_TYPE_CONFIGS: Record<TalkTypeId, TalkTypeConfig> = {
     description: 'Ideal for project showcases, startup demos, and quick student introductions.',
     targetDurationSeconds: 120, // 2:00
     durationRange: [114, 126], // ±5% ideal window
-    idealPaceRange: [120, 150],
-    targetFillersPerMin: 2.0,
+    idealPaceRange: [125, 155],
+    targetFillersPerMin: 1.5,
     targetRepeatsPerMin: 0.8,
     targetMaxPauseSeconds: 2.0,
     idealPausesRange: [2, 6],
@@ -26,12 +26,12 @@ export const TALK_TYPE_CONFIGS: Record<TalkTypeId, TalkTypeConfig> = {
     description: 'Designed for thesis orals, project examinations, and technical Q&A.',
     targetDurationSeconds: 300, // 5:00
     durationRange: [285, 315], // ±5% ideal window
-    idealPaceRange: [120, 150],
+    idealPaceRange: [115, 145],
     targetFillersPerMin: 2.0,
     targetRepeatsPerMin: 0.6,
-    targetMaxPauseSeconds: 2.0,
+    targetMaxPauseSeconds: 2.5,
     idealPausesRange: [4, 10],
-    expectedVocalDynamicMin: 75,
+    expectedVocalDynamicMin: 70,
   },
   presentation: {
     id: 'presentation',

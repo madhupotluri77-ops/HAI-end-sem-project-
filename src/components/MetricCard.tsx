@@ -1,5 +1,7 @@
 import React from 'react';
 import { MetricEvaluation } from '../types/speech';
+import { DataQualityLevel } from '../utils/scoreCalculator';
+import { ProvenanceLabel } from './ProvenanceLabel';
 import {
   Clock,
   Gauge,
@@ -17,6 +19,7 @@ interface MetricCardProps {
   showDetails?: boolean;
   onInspect?: () => void;
   inspectLabel?: string;
+  dataQuality?: DataQualityLevel;
 }
 
 export const MetricCard: React.FC<MetricCardProps> = ({
@@ -24,7 +27,10 @@ export const MetricCard: React.FC<MetricCardProps> = ({
   showDetails = false,
   onInspect,
   inspectLabel,
+  dataQuality = 'High',
 }) => {
+  const isSoftened = dataQuality !== 'High';
+
   const getIcon = () => {
     switch (metric.id) {
       case 'duration':
@@ -44,6 +50,8 @@ export const MetricCard: React.FC<MetricCardProps> = ({
     }
   };
 
+  const effectiveStatus = isSoftened && metric.status === 'red' ? 'amber' : metric.status;
+
   const statusStyles = {
     green: {
       border: 'border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-300 dark:hover:border-emerald-800',
@@ -61,7 +69,11 @@ export const MetricCard: React.FC<MetricCardProps> = ({
         'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border-amber-300 dark:border-amber-800',
       iconText: 'text-amber-600 dark:text-amber-400',
       statusIcon: <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
-      label: 'Needs Adjustment',
+      label: isSoftened
+        ? metric.status === 'red'
+          ? 'Early Signal'
+          : 'Preliminary'
+        : 'Needs Adjustment',
     },
     red: {
       border: 'border-rose-200 dark:border-rose-900/60 hover:border-rose-300 dark:hover:border-rose-800',
@@ -72,7 +84,12 @@ export const MetricCard: React.FC<MetricCardProps> = ({
       statusIcon: <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />,
       label: 'Needs Attention',
     },
-  }[metric.status];
+  }[effectiveStatus];
+
+  const displayedFeedback =
+    isSoftened && metric.status !== 'green'
+      ? `Preliminary read (short sample): ${metric.feedbackLabel}`
+      : metric.feedbackLabel;
 
   return (
     <div
@@ -113,7 +130,7 @@ export const MetricCard: React.FC<MetricCardProps> = ({
           </div>
 
           <p className="mt-1.5 text-xs font-medium text-stone-600 dark:text-stone-400 leading-snug">
-            {metric.feedbackLabel}
+            {displayedFeedback}
           </p>
         </div>
 
@@ -140,8 +157,18 @@ export const MetricCard: React.FC<MetricCardProps> = ({
         )}
       </div>
 
-      {onInspect && (
-        <div className="mt-3 pt-2.5 border-t border-stone-200/40 dark:border-stone-800/50">
+      <div className="mt-3 pt-2.5 border-t border-stone-200/40 dark:border-stone-800/50 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <ProvenanceLabel
+            type="code"
+            detail={`Computed in code: ${metric.name} (${metric.score}/100) is measured directly from your audio and verbatim transcript against target ${metric.targetDisplay}.`}
+          />
+          <span className="text-[11px] font-mono font-bold text-stone-500 dark:text-stone-400">
+            {metric.score}/100
+          </span>
+        </div>
+
+        {onInspect && (
           <button
             type="button"
             onClick={onInspect}
@@ -149,8 +176,8 @@ export const MetricCard: React.FC<MetricCardProps> = ({
           >
             <span>{inspectLabel || 'Inspect repeated words'}</span>
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
