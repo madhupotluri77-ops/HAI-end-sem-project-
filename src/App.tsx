@@ -13,6 +13,7 @@ import {
   CoachingLevel,
   NegotiatedGoal,
   HighlightedSpan,
+  PreliminaryAudioInsights,
 } from './types/speech';
 import { TALK_TYPE_CONFIGS, buildEffectiveTalkConfig } from './config/talkTypes';
 import { Navbar } from './components/Navbar';
@@ -144,6 +145,15 @@ export default function App() {
   // Analysis state
   const [isAnalysing, setIsAnalysing] = useState(false);
   const [analysisStage, setAnalysisStage] = useState('');
+  const [analysisStep, setAnalysisStep] = useState<1 | 2 | 3 | 4>(1);
+  const [preliminaryInsights, setPreliminaryInsights] =
+    useState<PreliminaryAudioInsights | null>(null);
+  const [selfFeeling, setSelfFeeling] = useState<string | null>(null);
+  const selfFeelingRef = useRef<string | null>(null);
+  const analysisControlRef = useRef<{
+    cancelled: boolean;
+    controller: AbortController | null;
+  }>({ cancelled: false, controller: null });
   const [analysisError, setAnalysisError] = useState<ErrorNotice | null>(null);
   const [failedAudioBlob, setFailedAudioBlob] = useState<Blob | null>(null);
 
@@ -693,6 +703,28 @@ export default function App() {
     void persistAttemptToServer(updated, updated.participantId || participantId);
   };
 
+  const handleSelectSelfFeeling = (feeling: string) => {
+    setSelfFeeling(feeling);
+    selfFeelingRef.current = feeling;
+  };
+
+  const handleCancelAnalysis = () => {
+    analysisControlRef.current.cancelled = true;
+    try {
+      analysisControlRef.current.controller?.abort();
+    } catch {
+      // ignore
+    }
+    setIsAnalysing(false);
+    setAnalysisError({
+      kind: 'general',
+      title: 'Analysis Cancelled',
+      whatHappened: 'You paused the AI analysis before it finished.',
+      nextStep:
+        'Your recorded audio was kept safely. Click "Retry transcription" below to analyse it, or record a fresh take.',
+    });
+  };
+
   /**
    * Main speech processing pipeline:
    * 1. Decode audio & verify non-silent speech signal
@@ -702,9 +734,14 @@ export default function App() {
    * 5. Persist strictly under current student's server session
    */
   const handleProcessAudio = async (audioBlob: Blob) => {
+    analysisControlRef.current = { cancelled: false, controller: null };
     setIsAnalysing(true);
+    setAnalysisStep(1);
+    setPreliminaryInsights(null);
+    setSelfFeeling(null);
+    selfFeelingRef.current = null;
     setAnalysisError(null);
-    setFailedAudioBlob(null);
+    setFailedAudioBlob(audioBlob);
     setCurrentScreen('record');
 
     const audioUrl = URL.createObjectURL(audioBlob);
@@ -718,8 +755,17 @@ export default function App() {
       let wavBlob: Blob;
       try {
         audioMetrics = await analyzeAudioBlob(audioBlob);
+        if (analysisControlRef.current.cancelled) return;
+        setPreliminaryInsights({
+          durationSeconds: audioMetrics.durationSeconds,
+          pausesCount: audioMetrics.pauses.length,
+          longestPauseSeconds: audioMetrics.longestPauseSeconds,
+          vocalDynamicScore: audioMetrics.vocalDynamicScore,
+          waveformPeaks: audioMetrics.waveformPeaks,
+        });
         setAnalysisStage('Preparing mono 16 kHz WAV audio...');
         wavBlob = await transcodeToMono16kWav(audioBlob);
+        if (analysisControlRef.current.cancelled) return;
       } catch {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
@@ -739,6 +785,8 @@ export default function App() {
             'Check that your microphone is unmuted, speak clearly close to the mic for at least a few seconds, or try the Demo Session.',
         });
       }
+
+      setAnalysisStep(2);
 
       // Step 2: Gemini verbatim transcription with mono 16 kHz WAV & 503/429 retries (2s, 5s, 10s)
       const base64Audio = await blobToBase64(wavBlob);
@@ -791,6 +839,7 @@ export default function App() {
         }
 
         const controller = new AbortController();
+        analysisControlRef.current.controller = controller;
         const timeoutId = window.setTimeout(() => controller.abort(), 45000);
 
         try {
@@ -845,6 +894,7 @@ export default function App() {
           break;
         } catch (transcribeErr: any) {
           clearTimeout(timeoutId);
+          if (analysisControlRef.current.cancelled) return;
           if (transcribeErr instanceof StructuredAnalysisError) {
             lastErrorNotice = transcribeErr.notice;
             break;
@@ -903,6 +953,8 @@ export default function App() {
       }
 
       // Step 3: Compute repeatable metrics in code (using Standard or Adaptive targets + custom/language fillers)
+      if (analysisControlRef.current.cancelled) return;
+      setAnalysisStep(3);
       setAnalysisStage('Calculating pace, fillers, repetition & overall score...');
       const realPreviousAttempts = attempts.filter((a) => !a.isDemo);
       const adaptiveResult =
@@ -924,6 +976,7 @@ export default function App() {
       );
 
       // Step 4: Parallel AI Coaching + Personalized Feedback & Clarity/Pronunciation Analysis
+      setAnalysisStep(4);
       setAnalysisStage('Evaluating clarity & generating personalized coaching feedback...');
 
       const weakestCandidates = [
@@ -1104,6 +1157,7 @@ export default function App() {
         languageMix: setupOptions.languageMix,
         customFillers: setupOptions.customFillers,
         suppressedIssues: Object.keys(suppressedRules),
+        selfFeeling: selfFeelingRef.current || undefined,
       };
 
       const prevAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : null;
@@ -1116,7 +1170,9 @@ export default function App() {
         localAttempt.goalMet = evalRes.met;
       }
 
+      if (analysisControlRef.current.cancelled) return;
       const savedAttempt = await persistAttemptToServer(localAttempt, activePid);
+      if (analysisControlRef.current.cancelled) return;
       setAttempts((prev) => [...prev, savedAttempt]);
       setCurrentAttempt(savedAttempt);
       setCommittedMetricId(null);
@@ -1128,6 +1184,7 @@ export default function App() {
         setAwaitingRevealAttemptId(savedAttempt.id);
       }
     } catch (err: any) {
+      if (analysisControlRef.current.cancelled) return;
       console.error('Speech analysis failed:', err);
       setFailedAudioBlob(audioBlob);
       if (err instanceof StructuredAnalysisError) {
@@ -1328,6 +1385,11 @@ export default function App() {
                   onTryDemo={handleTryDemo}
                   isAnalysing={isAnalysing}
                   analysisStage={analysisStage}
+                  analysisStep={analysisStep}
+                  preliminaryInsights={preliminaryInsights}
+                  selfFeeling={selfFeeling}
+                  onSelectSelfFeeling={handleSelectSelfFeeling}
+                  onCancelAnalysis={handleCancelAnalysis}
                   analysisError={analysisError}
                   onClearError={() => {
                     setAnalysisError(null);

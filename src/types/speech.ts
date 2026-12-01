@@ -294,4 +294,13 @@ export interface SpeechAttempt {
   transcriptCorrectionsCount?: number;
   askCoachQuestionsCount?: number;
   excludedFillers?: string[];
+  selfFeeling?: string;
+}
+
+export interface PreliminaryAudioInsights {
+  durationSeconds: number;
+  pausesCount: number;
+  longestPauseSeconds: number;
+  vocalDynamicScore: number;
+  waveformPeaks: number[];
 }

@@ -221,6 +221,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             Evaluation metrics, clarity review, transcript highlights, and tailored coaching from your rehearsal.
           </p>
 
+          {attempt.selfFeeling && (
+            <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold text-indigo-800 dark:text-indigo-200">
+              <span>Your quick take: &ldquo;{attempt.selfFeeling}&rdquo;</span>
+              <span className="text-indigo-400">•</span>
+              <span>AI Pace: {attempt.metrics.pace.valueDisplay}</span>
+            </div>
+          )}
+
           {onChangeCoachingLevel && (
             <div className="flex flex-wrap items-center gap-2 mt-3">
               <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700">

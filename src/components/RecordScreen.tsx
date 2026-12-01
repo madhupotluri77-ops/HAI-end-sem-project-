@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { TalkTypeConfig, formatTime } from '../config/talkTypes';
-import { ErrorNotice } from '../types/speech';
+import { ErrorNotice, PreliminaryAudioInsights } from '../types/speech';
 import {
   Mic,
   Square,
@@ -11,7 +11,48 @@ import {
   Volume2,
   WifiOff,
   MicOff,
+  CheckCircle2,
+  Clock,
+  Activity,
+  Wind,
+  RefreshCw,
+  XCircle,
+  MessageCircle,
 } from 'lucide-react';
+
+const SELF_FEELING_OPTIONS: { label: string; reaction: string }[] = [
+  {
+    label: 'Steady & clear',
+    reaction: 'Great baseline — we will verify your pace and vocal emphasis against the target.',
+  },
+  {
+    label: 'A bit rushed',
+    reaction: 'Self-awareness is half the battle — we will check your WPM and natural pause spacing.',
+  },
+  {
+    label: 'Too many pauses',
+    reaction: 'Remember: brief pauses (< 2s) often sound deliberate to listeners rather than awkward.',
+  },
+  {
+    label: 'Strong finish',
+    reaction: 'Ending with vocal energy leaves a lasting impression — checking your emphasis peaks now.',
+  },
+];
+
+const STAGE_INSIGHTS = [
+  'Pauses between 0.5s and 1.5s give your audience time to absorb key ideas — they boost perceived confidence.',
+  'Varying pitch by even 15–20 Hz on key phrases keeps listeners engaged twice as well as flat delivery.',
+  'Replacing a single filler ("um" / "like") with a silent half-second breath immediately sharpens authority.',
+  'The ideal presentation pace sits around 125–150 WPM — fast enough for momentum, slow enough for clarity.',
+  'Opening and closing sentences carry the highest recall; intentional slow-downs there pay off most.',
+];
+
+const ANALYSIS_STEPS = [
+  { id: 1, label: 'Acoustic & Pause Scan', detail: 'Reading waveform, silence gaps & vocal energy' },
+  { id: 2, label: 'Verbatim Speech-to-Text', detail: 'Preserving fillers & exact word timing' },
+  { id: 3, label: 'Metric & Filler Scoring', detail: 'Computing pace, repetitions & target match' },
+  { id: 4, label: 'Tailored AI Coaching', detail: 'Reviewing clarity & personalizing feedback' },
+] as const;
 
 interface RecordScreenProps {
   participantId: string;
@@ -21,6 +62,11 @@ interface RecordScreenProps {
   onTryDemo?: () => void;
   isAnalysing: boolean;
   analysisStage: string;
+  analysisStep?: 1 | 2 | 3 | 4;
+  preliminaryInsights?: PreliminaryAudioInsights | null;
+  selfFeeling?: string | null;
+  onSelectSelfFeeling?: (feeling: string) => void;
+  onCancelAnalysis?: () => void;
   analysisError: ErrorNotice | null;
   onClearError: () => void;
   onRetryTranscription?: () => void;
@@ -34,6 +80,11 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   onTryDemo,
   isAnalysing,
   analysisStage,
+  analysisStep = 1,
+  preliminaryInsights = null,
+  selfFeeling = null,
+  onSelectSelfFeeling,
+  onCancelAnalysis,
   analysisError,
   onClearError,
   onRetryTranscription,
@@ -42,6 +93,10 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [volumeLevel, setVolumeLevel] = useState(0); // 0 to 100
   const [micError, setMicError] = useState<ErrorNotice | null>(null);
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const [activeWaitTab, setActiveWaitTab] = useState<'reflect' | 'breathe'>('reflect');
+  const [breathTick, setBreathTick] = useState(0);
+  const [insightIdx, setInsightIdx] = useState(0);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -69,6 +124,20 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
       }
     };
   }, []);
+
+  // Track elapsed wait time & breathing pacer while AI analyses audio
+  useEffect(() => {
+    if (!isAnalysing) {
+      setWaitSeconds(0);
+      setBreathTick(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setWaitSeconds((s) => s + 1);
+      setBreathTick((b) => (b + 1) % 10); // 0..3 inhale (4s), 4..5 hold (2s), 6..9 exhale (4s)
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isAnalysing]);
 
   const cleanupTimersAndAudio = () => {
     if (timerIntervalRef.current) {
@@ -295,32 +364,253 @@ export const RecordScreen: React.FC<RecordScreenProps> = ({
   };
 
   if (isAnalysing) {
+    const selectedFeelingObj = SELF_FEELING_OPTIONS.find(
+      (o) => o.label === selfFeeling
+    );
+    const breathPhase =
+      breathTick < 4 ? 'Inhale slowly (4s)' : breathTick < 6 ? 'Hold gently (2s)' : 'Exhale & relax (4s)';
+    const breathScale =
+      breathTick < 4 ? 'scale-110' : breathTick < 6 ? 'scale-110' : 'scale-90';
+    const previewPeaks =
+      preliminaryInsights?.waveformPeaks && preliminaryInsights.waveformPeaks.length > 0
+        ? preliminaryInsights.waveformPeaks.slice(0, 36)
+        : [];
+
     return (
-      <div className="max-w-md mx-auto py-20 px-4 text-center space-y-6 animate-in fade-in duration-300">
-        <div className="relative w-24 h-24 mx-auto flex items-center justify-center">
-          <div className="absolute inset-0 rounded-full border-4 border-indigo-200 dark:border-indigo-950 animate-ping opacity-30" />
-          <div className="w-20 h-20 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border-2 border-indigo-500/30 flex items-center justify-center">
-            <Loader2 className="w-10 h-10 text-indigo-600 dark:text-indigo-400 animate-spin" />
-          </div>
-        </div>
+      <div className="max-w-xl mx-auto py-8 sm:py-12 px-4 space-y-5 animate-in fade-in duration-300">
+        <div className="bg-white/92 dark:bg-stone-900/90 rounded-3xl p-6 sm:p-7 border border-stone-200 dark:border-stone-800 shadow-sm space-y-5">
+          {/* Header with elapsed timer & live active status */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/70 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+                <Loader2 className="w-6 h-6 text-indigo-600 dark:text-indigo-400 animate-spin" />
+              </div>
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-stone-900 dark:text-stone-100 tracking-tight">
+                  Analysing your speech
+                </h2>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  {analysisStage || 'Processing audio and generating feedback...'}
+                </p>
+              </div>
+            </div>
 
-        <div className="space-y-2">
-          <h2 className="text-2xl font-extrabold text-stone-900 dark:text-stone-100 tracking-tight">
-            Analysing your speech...
-          </h2>
-          <p className="text-sm text-stone-500 dark:text-stone-400">
-            {analysisStage || 'Transcribing words and evaluating pauses, pace & vocal dynamics'}
-          </p>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-xs text-stone-500 space-y-2 text-left">
-          <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 font-medium">
-            <Sparkles className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Verbatim speech processing:</span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 text-xs font-mono font-bold text-stone-600 dark:text-stone-300">
+              <Clock className="w-3.5 h-3.5 text-indigo-500" />
+              <span>{waitSeconds}s</span>
+            </span>
           </div>
-          <p>• Extracting pauses and silence intervals &gt; 0.5s</p>
-          <p>• Retaining all fillers (&quot;um&quot;, &quot;uh&quot;, &quot;basically&quot;) without smoothing</p>
-          <p>• Selecting weakest metrics in code and tailoring coaching tips</p>
+
+          {/* HAI Principle 1: Transparent 4-Step Pipeline Progress */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {ANALYSIS_STEPS.map((step) => {
+              const isDone = analysisStep > step.id;
+              const isActive = analysisStep === step.id;
+              return (
+                <div
+                  key={step.id}
+                  className={`flex items-start gap-2.5 p-2.5 rounded-2xl border text-left transition-colors ${
+                    isDone
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900'
+                      : isActive
+                      ? 'bg-indigo-50/80 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800'
+                      : 'bg-stone-50/70 dark:bg-stone-800/40 border-stone-200/70 dark:border-stone-800 opacity-65'
+                  }`}
+                >
+                  <div className="mt-0.5 shrink-0">
+                    {isDone ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    ) : isActive ? (
+                      <Loader2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 animate-spin" />
+                    ) : (
+                      <span className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-stone-300 dark:border-stone-600 text-[10px] font-bold text-stone-500">
+                        {step.id}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-stone-800 dark:text-stone-100">
+                      {step.label}
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-tight">
+                      {step.detail}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* HAI Principle 2: Early Local Acoustic Preview (instant value while Gemini works) */}
+          {preliminaryInsights && (
+            <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Early Acoustic Scan Ready</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-stone-700 dark:text-stone-200">
+                  <span className="px-2 py-0.5 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                    Duration: {formatTime(Math.round(preliminaryInsights.durationSeconds))}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                    Pauses (&gt;0.5s): {preliminaryInsights.pausesCount}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700">
+                    Vocal Energy: {preliminaryInsights.vocalDynamicScore}/100
+                  </span>
+                </div>
+              </div>
+
+              {previewPeaks.length > 0 && (
+                <div
+                  aria-label="Recorded voice waveform preview"
+                  className="h-9 flex items-center gap-0.5 px-1"
+                >
+                  {previewPeaks.map((peak, idx) => {
+                    const heightPct = Math.max(14, Math.min(100, Math.round(peak * 100)));
+                    return (
+                      <div
+                        key={idx}
+                        style={{ height: `${heightPct}%` }}
+                        className={`flex-1 rounded-full transition-all duration-300 ${
+                          idx % 3 === (waitSeconds % 3)
+                            ? 'bg-indigo-500 dark:bg-indigo-400'
+                            : 'bg-indigo-300/80 dark:bg-indigo-700/80'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* HAI Principle 3: Interactive Co-Reflection & Stage Reset (keeps wait engaging) */}
+          <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-indigo-900 dark:text-indigo-200">
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                <span>While AI Listens — Interactive Check-In</span>
+              </div>
+
+              <div className="inline-flex items-center p-0.5 rounded-full bg-white dark:bg-stone-900 border border-indigo-200 dark:border-indigo-800">
+                <button
+                  type="button"
+                  onClick={() => setActiveWaitTab('reflect')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                    activeWaitTab === 'reflect'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-stone-600 dark:text-stone-300 hover:text-stone-900'
+                  }`}
+                >
+                  <MessageCircle className="w-3 h-3" />
+                  <span>Quick Self-Check</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveWaitTab('breathe')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                    activeWaitTab === 'breathe'
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-stone-600 dark:text-stone-300 hover:text-stone-900'
+                  }`}
+                >
+                  <Wind className="w-3 h-3" />
+                  <span>Breath Reset</span>
+                </button>
+              </div>
+            </div>
+
+            {activeWaitTab === 'reflect' ? (
+              <div className="space-y-3 text-left">
+                <div>
+                  <p className="text-xs font-bold text-stone-800 dark:text-stone-100 mb-2">
+                    How did that take feel to you? (We&apos;ll compare your take with the AI score)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SELF_FEELING_OPTIONS.map((option) => {
+                      const active = selfFeeling === option.label;
+                      return (
+                        <button
+                          key={option.label}
+                          type="button"
+                          onClick={() => onSelectSelfFeeling?.(option.label)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
+                              : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200 hover:border-indigo-400'
+                          }`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {selectedFeelingObj && (
+                    <p className="mt-2 text-xs text-indigo-800 dark:text-indigo-200 bg-white/80 dark:bg-stone-900/80 px-3 py-2 rounded-xl border border-indigo-200/70 dark:border-indigo-800">
+                      {selectedFeelingObj.reaction}
+                    </p>
+                  )}
+                </div>
+
+                {/* Interactive Stage Insight Switcher */}
+                <div className="pt-2.5 border-t border-indigo-200/70 dark:border-indigo-800/70 flex items-start justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      {talkConfig.name} Delivery Insight ({insightIdx + 1}/{STAGE_INSIGHTS.length})
+                    </span>
+                    <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed">
+                      {STAGE_INSIGHTS[insightIdx]}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInsightIdx((prev) => (prev + 1) % STAGE_INSIGHTS.length)
+                    }
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white dark:bg-stone-900 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950 transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Next</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="py-3 flex flex-col items-center text-center space-y-3">
+                <div
+                  className={`w-20 h-20 rounded-full bg-indigo-600/15 dark:bg-indigo-400/20 border-2 border-indigo-500 flex items-center justify-center transition-transform duration-1000 ${breathScale}`}
+                >
+                  <Wind className="w-7 h-7 text-indigo-600 dark:text-indigo-300" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-indigo-900 dark:text-indigo-100">
+                    {breathPhase}
+                  </p>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5">
+                    Speakers who take one calm breath before reviewing feedback perform better on take 2.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* HAI Principle 4: User Agency — Cancel / Abort AI Wait Without Losing Audio */}
+          {onCancelAnalysis && (
+            <div className="flex items-center justify-between pt-1">
+              <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                Your recording is safe locally while AI processes.
+              </span>
+              <button
+                type="button"
+                onClick={onCancelAnalysis}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-bold text-stone-700 dark:text-stone-200 transition-colors cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5 text-rose-500" />
+                <span>Cancel &amp; Keep Audio</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
