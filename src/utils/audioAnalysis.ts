@@ -25,20 +25,21 @@ function classifyPause(duration: number): PauseEvent['category'] {
   return 'natural';
 }
 
-/**
- * Decodes audio blob/file and computes audio metrics (pauses >= 0.5s, vocal variation, emphasis, waveform)
- */
-export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult> {
-  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
-  const audioCtx = new AudioContextClass();
+export interface PreparedWavChunk {
+  blob: Blob;
+  offsetSeconds: number;
+  durationSeconds: number;
+}
 
-  try {
-    const arrayBuffer = await blob.arrayBuffer();
-    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+export interface AudioPreparationResult {
+  audioMetrics: AudioAnalysisResult;
+  wavChunks: PreparedWavChunk[];
+}
 
-    const durationSeconds = audioBuffer.duration;
-    const channelData = audioBuffer.getChannelData(0);
-    const sampleRate = audioBuffer.sampleRate;
+function analyzeDecodedAudioBuffer(audioBuffer: AudioBuffer): AudioAnalysisResult {
+  const durationSeconds = audioBuffer.duration;
+  const channelData = audioBuffer.getChannelData(0);
+  const sampleRate = audioBuffer.sampleRate;
 
     // 1. Compute frame-by-frame RMS (50ms frames)
     const frameSize = Math.floor(sampleRate * 0.05);
@@ -242,24 +243,37 @@ export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult>
       waveformPeaks.push(Number(normalized.toFixed(3)));
     }
 
-    return {
-      durationSeconds: Number(durationSeconds.toFixed(1)),
-      pauses,
-      longestPauseSeconds,
-      totalLongPauses,
-      averagePauseSeconds,
-      naturalPausesCount,
-      warningPausesCount,
-      longPausesOver3sCount,
-      vocalDynamicScore,
-      volumeStdDev,
-      pitchVariationHz,
-      pitchVariationScore,
-      loudnessVariationScore,
-      vocalEmphasisScore,
-      waveformPeaks,
-      maxRms: Number(maxRms.toFixed(4)),
-    };
+  return {
+    durationSeconds: Number(durationSeconds.toFixed(1)),
+    pauses,
+    longestPauseSeconds,
+    totalLongPauses,
+    averagePauseSeconds,
+    naturalPausesCount,
+    warningPausesCount,
+    longPausesOver3sCount,
+    vocalDynamicScore,
+    volumeStdDev,
+    pitchVariationHz,
+    pitchVariationScore,
+    loudnessVariationScore,
+    vocalEmphasisScore,
+    waveformPeaks,
+    maxRms: Number(maxRms.toFixed(4)),
+  };
+}
+
+/**
+ * Decodes audio blob/file and computes audio metrics (pauses >= 0.5s, vocal variation, emphasis, waveform)
+ */
+export async function analyzeAudioBlob(blob: Blob): Promise<AudioAnalysisResult> {
+  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+  const audioCtx = new AudioContextClass();
+
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+    return analyzeDecodedAudioBuffer(audioBuffer);
   } finally {
     if (audioCtx.state !== 'closed') {
       audioCtx.close().catch(() => {});
@@ -273,6 +287,119 @@ function writeWavString(view: DataView, offset: number, str: string) {
   }
 }
 
+function encodeMono16kWavFromSamples(samples: Float32Array, targetRate = 16000): Blob {
+  const dataByteLength = samples.length * 2;
+  const wavBuffer = new ArrayBuffer(44 + dataByteLength);
+  const view = new DataView(wavBuffer);
+
+  writeWavString(view, 0, 'RIFF');
+  view.setUint32(4, 36 + dataByteLength, true);
+  writeWavString(view, 8, 'WAVE');
+
+  writeWavString(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // Mono
+  view.setUint32(24, targetRate, true); // 16 kHz
+  view.setUint32(28, targetRate * 2, true); // Byte rate
+  view.setUint16(32, 2, true); // Block align
+  view.setUint16(34, 16, true); // 16-bit
+
+  writeWavString(view, 36, 'data');
+  view.setUint32(40, dataByteLength, true);
+
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    const intSample = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+    view.setInt16(offset, Math.round(intSample), true);
+    offset += 2;
+  }
+
+  return new Blob([wavBuffer], { type: 'audio/wav' });
+}
+
+async function decodeToMono16kSamples(decoded: AudioBuffer): Promise<Float32Array> {
+  const targetRate = 16000;
+  const targetLength = Math.max(1, Math.ceil(decoded.duration * targetRate));
+  const OfflineCtx =
+    window.OfflineAudioContext || (window as any).webkitOfflineAudioContext;
+
+  if (OfflineCtx) {
+    try {
+      const offlineCtx = new OfflineCtx(1, targetLength, targetRate);
+      const source = offlineCtx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(offlineCtx.destination);
+      source.start(0);
+      const rendered = await offlineCtx.startRendering();
+      return rendered.getChannelData(0);
+    } catch {
+      // Fall back to deterministic JS resampling below if OfflineAudioContext rejects sampleRate or buffer
+    }
+  }
+
+  const numChannels = Math.max(1, decoded.numberOfChannels);
+  const channels = Array.from({ length: numChannels }, (_, c) => decoded.getChannelData(c));
+  const srcLen = channels[0].length;
+  const monoSamples = new Float32Array(targetLength);
+  const ratio = decoded.sampleRate / targetRate;
+
+  for (let i = 0; i < targetLength; i++) {
+    const srcIdx = Math.min(srcLen - 1, Math.floor(i * ratio));
+    let mixed = 0;
+    for (let c = 0; c < numChannels; c++) {
+      mixed += channels[c][srcIdx] || 0;
+    }
+    monoSamples[i] = mixed / numChannels;
+  }
+  return monoSamples;
+}
+
+/**
+ * Decodes audio via Web Audio API ONCE, computes audio metrics, and encodes mono 16 kHz WAV chunk(s).
+ * Chunks >4 min recordings so every Gemini request stays well under payload limits.
+ */
+export async function analyzeAndPrepareAudio(blob: Blob): Promise<AudioPreparationResult> {
+  const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+  const audioCtx = new AudioContextClass();
+
+  try {
+    const arrayBuffer = await blob.arrayBuffer();
+    const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+    const audioMetrics = analyzeDecodedAudioBuffer(decoded);
+    const monoSamples = await decodeToMono16kSamples(decoded);
+
+    const targetRate = 16000;
+    const maxChunkSamples = targetRate * 240; // 4 minutes (~7.68 MB WAV) per chunk
+    const wavChunks: PreparedWavChunk[] = [];
+
+    if (monoSamples.length <= maxChunkSamples) {
+      wavChunks.push({
+        blob: encodeMono16kWavFromSamples(monoSamples, targetRate),
+        offsetSeconds: 0,
+        durationSeconds: Number((monoSamples.length / targetRate).toFixed(2)),
+      });
+    } else {
+      for (let start = 0; start < monoSamples.length; start += maxChunkSamples) {
+        const end = Math.min(monoSamples.length, start + maxChunkSamples);
+        const slice = monoSamples.subarray(start, end);
+        wavChunks.push({
+          blob: encodeMono16kWavFromSamples(slice, targetRate),
+          offsetSeconds: Number((start / targetRate).toFixed(2)),
+          durationSeconds: Number(((end - start) / targetRate).toFixed(2)),
+        });
+      }
+    }
+
+    return { audioMetrics, wavChunks };
+  } finally {
+    if (audioCtx.state !== 'closed') {
+      audioCtx.close().catch(() => {});
+    }
+  }
+}
+
 /**
  * Decodes audio via Web Audio API and re-encodes as mono 16 kHz 16-bit PCM WAV (audio/wav)
  */
@@ -283,60 +410,8 @@ export async function transcodeToMono16kWav(blob: Blob): Promise<Blob> {
   try {
     const arrayBuffer = await blob.arrayBuffer();
     const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
-    const targetRate = 16000;
-    const targetLength = Math.max(1, Math.ceil(decoded.duration * targetRate));
-
-    let monoSamples: Float32Array;
-    const OfflineCtx =
-      window.OfflineAudioContext || (window as any).webkitOfflineAudioContext;
-
-    if (OfflineCtx) {
-      const offlineCtx = new OfflineCtx(1, targetLength, targetRate);
-      const source = offlineCtx.createBufferSource();
-      source.buffer = decoded;
-      source.connect(offlineCtx.destination);
-      source.start(0);
-      const rendered = await offlineCtx.startRendering();
-      monoSamples = rendered.getChannelData(0);
-    } else {
-      const ch0 = decoded.getChannelData(0);
-      monoSamples = new Float32Array(targetLength);
-      const ratio = decoded.sampleRate / targetRate;
-      for (let i = 0; i < targetLength; i++) {
-        const idx = Math.min(ch0.length - 1, Math.floor(i * ratio));
-        monoSamples[i] = ch0[idx];
-      }
-    }
-
-    const dataByteLength = monoSamples.length * 2;
-    const wavBuffer = new ArrayBuffer(44 + dataByteLength);
-    const view = new DataView(wavBuffer);
-
-    writeWavString(view, 0, 'RIFF');
-    view.setUint32(4, 36 + dataByteLength, true);
-    writeWavString(view, 8, 'WAVE');
-
-    writeWavString(view, 12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true); // PCM
-    view.setUint16(22, 1, true); // Mono
-    view.setUint32(24, targetRate, true); // 16 kHz
-    view.setUint32(28, targetRate * 2, true); // Byte rate
-    view.setUint16(32, 2, true); // Block align
-    view.setUint16(34, 16, true); // 16-bit
-
-    writeWavString(view, 36, 'data');
-    view.setUint32(40, dataByteLength, true);
-
-    let offset = 44;
-    for (let i = 0; i < monoSamples.length; i++) {
-      const clamped = Math.max(-1, Math.min(1, monoSamples[i]));
-      const intSample = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-      view.setInt16(offset, Math.round(intSample), true);
-      offset += 2;
-    }
-
-    return new Blob([wavBuffer], { type: 'audio/wav' });
+    const monoSamples = await decodeToMono16kSamples(decoded);
+    return encodeMono16kWavFromSamples(monoSamples, 16000);
   } finally {
     if (audioCtx.state !== 'closed') {
       audioCtx.close().catch(() => {});

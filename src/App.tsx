@@ -13,7 +13,6 @@ import {
   CoachingLevel,
   NegotiatedGoal,
   HighlightedSpan,
-  PreliminaryAudioInsights,
 } from './types/speech';
 import { TALK_TYPE_CONFIGS, buildEffectiveTalkConfig } from './config/talkTypes';
 import { Navbar } from './components/Navbar';
@@ -32,8 +31,7 @@ import {
   RoomStation,
 } from './components/PresentationRoomCanvas';
 import {
-  analyzeAudioBlob,
-  transcodeToMono16kWav,
+  analyzeAndPrepareAudio,
   blobToBase64,
 } from './utils/audioAnalysis';
 import { analyzeTranscriptText, LANGUAGE_FILLER_PACKS } from './utils/textAnalysis';
@@ -145,15 +143,6 @@ export default function App() {
   // Analysis state
   const [isAnalysing, setIsAnalysing] = useState(false);
   const [analysisStage, setAnalysisStage] = useState('');
-  const [analysisStep, setAnalysisStep] = useState<1 | 2 | 3 | 4>(1);
-  const [preliminaryInsights, setPreliminaryInsights] =
-    useState<PreliminaryAudioInsights | null>(null);
-  const [selfFeeling, setSelfFeeling] = useState<string | null>(null);
-  const selfFeelingRef = useRef<string | null>(null);
-  const analysisControlRef = useRef<{
-    cancelled: boolean;
-    controller: AbortController | null;
-  }>({ cancelled: false, controller: null });
   const [analysisError, setAnalysisError] = useState<ErrorNotice | null>(null);
   const [failedAudioBlob, setFailedAudioBlob] = useState<Blob | null>(null);
 
@@ -703,28 +692,6 @@ export default function App() {
     void persistAttemptToServer(updated, updated.participantId || participantId);
   };
 
-  const handleSelectSelfFeeling = (feeling: string) => {
-    setSelfFeeling(feeling);
-    selfFeelingRef.current = feeling;
-  };
-
-  const handleCancelAnalysis = () => {
-    analysisControlRef.current.cancelled = true;
-    try {
-      analysisControlRef.current.controller?.abort();
-    } catch {
-      // ignore
-    }
-    setIsAnalysing(false);
-    setAnalysisError({
-      kind: 'general',
-      title: 'Analysis Cancelled',
-      whatHappened: 'You paused the AI analysis before it finished.',
-      nextStep:
-        'Your recorded audio was kept safely. Click "Retry transcription" below to analyse it, or record a fresh take.',
-    });
-  };
-
   /**
    * Main speech processing pipeline:
    * 1. Decode audio & verify non-silent speech signal
@@ -734,14 +701,9 @@ export default function App() {
    * 5. Persist strictly under current student's server session
    */
   const handleProcessAudio = async (audioBlob: Blob) => {
-    analysisControlRef.current = { cancelled: false, controller: null };
     setIsAnalysing(true);
-    setAnalysisStep(1);
-    setPreliminaryInsights(null);
-    setSelfFeeling(null);
-    selfFeelingRef.current = null;
     setAnalysisError(null);
-    setFailedAudioBlob(audioBlob);
+    setFailedAudioBlob(null);
     setCurrentScreen('record');
 
     const audioUrl = URL.createObjectURL(audioBlob);
@@ -749,23 +711,14 @@ export default function App() {
     const activePid = participantId.trim() || 'Student';
 
     try {
-      // Step 1: Decode audio waveform, pauses & vocal variation
-      setAnalysisStage('Measuring rhythm, pauses (0.5s+), pitch & vocal emphasis...');
+      // Step 1: Decode audio once for waveform, pauses, vocal variation & mono 16 kHz WAV chunks
+      setAnalysisStage('Measuring rhythm, pauses (0.5s+), pitch & preparing mono 16 kHz WAV...');
       let audioMetrics;
-      let wavBlob: Blob;
+      let wavChunks;
       try {
-        audioMetrics = await analyzeAudioBlob(audioBlob);
-        if (analysisControlRef.current.cancelled) return;
-        setPreliminaryInsights({
-          durationSeconds: audioMetrics.durationSeconds,
-          pausesCount: audioMetrics.pauses.length,
-          longestPauseSeconds: audioMetrics.longestPauseSeconds,
-          vocalDynamicScore: audioMetrics.vocalDynamicScore,
-          waveformPeaks: audioMetrics.waveformPeaks,
-        });
-        setAnalysisStage('Preparing mono 16 kHz WAV audio...');
-        wavBlob = await transcodeToMono16kWav(audioBlob);
-        if (analysisControlRef.current.cancelled) return;
+        const prepared = await analyzeAndPrepareAudio(audioBlob);
+        audioMetrics = prepared.audioMetrics;
+        wavChunks = prepared.wavChunks;
       } catch {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
@@ -776,7 +729,7 @@ export default function App() {
         });
       }
 
-      if (audioMetrics.durationSeconds < 0.6 || audioMetrics.maxRms < 0.008) {
+      if (audioMetrics.durationSeconds < 0.6 || audioMetrics.maxRms < 0.004 || wavChunks.length === 0) {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
           title: 'No speech detected.',
@@ -786,18 +739,18 @@ export default function App() {
         });
       }
 
-      setAnalysisStep(2);
-
       // Step 2: Gemini verbatim transcription with mono 16 kHz WAV & 503/429 retries (2s, 5s, 10s)
-      const base64Audio = await blobToBase64(wavBlob);
       const cleanMime = 'audio/wav';
+      const firstChunkBase64 = await blobToBase64(wavChunks[0].blob);
 
       const unwrapPlainMessage = (raw: unknown, fallback: string): string => {
         let msg = typeof raw === 'string' && raw.trim() ? raw.trim() : fallback;
         for (let i = 0; i < 3; i++) {
-          if (msg.startsWith('{') && msg.endsWith('}')) {
+          const braceStart = msg.indexOf('{');
+          const braceEnd = msg.lastIndexOf('}');
+          if (braceStart >= 0 && braceEnd > braceStart) {
             try {
-              const p = JSON.parse(msg);
+              const p = JSON.parse(msg.slice(braceStart, braceEnd + 1));
               const inner = p?.error?.message || p?.message;
               if (typeof inner === 'string' && inner.trim()) {
                 msg = inner.trim();
@@ -812,136 +765,174 @@ export default function App() {
         return msg.replace(/\{[\s\S]*\}/g, '').replace(/\s+/g, ' ').trim() || fallback;
       };
 
-      let transcript = '';
-      let words: TranscriptWord[] = [];
-      let transcriptionSuccess = false;
-      let lastErrorNotice: ErrorNotice | null = null;
-      let forceFallbackModel = false;
       const RETRY_DELAYS_SEC = [2, 5, 10];
-
       const languageFillers = LANGUAGE_FILLER_PACKS[setupOptions.languageMix] || [];
       const combinedCustomFillers = Array.from(
         new Set([...setupOptions.customFillers, ...languageFillers])
       );
+      const hasSpeechSignal = audioMetrics.maxRms >= 0.015;
 
-      for (let attempt = 0; attempt <= RETRY_DELAYS_SEC.length; attempt++) {
-        if (attempt > 0) {
-          const waitSec = RETRY_DELAYS_SEC[attempt - 1];
-          for (let s = waitSec; s > 0; s--) {
-            setAnalysisStage(`Service busy (status 429/503). Retrying in ${s}s...`);
-            await new Promise((r) => setTimeout(r, 1000));
-          }
-          setAnalysisStage(
-            `Retrying transcription with Gemini (${attempt} of ${RETRY_DELAYS_SEC.length})...`
-          );
-        } else {
-          setAnalysisStage('Transcribing spoken audio verbatim with Gemini...');
-        }
+      const transcriptParts: string[] = [];
+      let words: TranscriptWord[] = [];
 
-        const controller = new AbortController();
-        analysisControlRef.current.controller = controller;
-        const timeoutId = window.setTimeout(() => controller.abort(), 45000);
+      for (let chunkIdx = 0; chunkIdx < wavChunks.length; chunkIdx++) {
+        const chunk = wavChunks[chunkIdx];
+        const base64Audio = chunkIdx === 0 ? firstChunkBase64 : await blobToBase64(chunk.blob);
 
-        try {
-          const response = await fetch('/api/transcribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              audioBase64: base64Audio,
-              mimeType: cleanMime,
-              extraFillers: combinedCustomFillers,
-              languageMix: setupOptions.languageMix,
-              useFallback: forceFallbackModel,
-            }),
-          });
+        let chunkTranscript = '';
+        let chunkWords: TranscriptWord[] = [];
+        let chunkSuccess = false;
+        let lastErrorNotice: ErrorNotice | null = null;
+        let forceFallbackModel = false;
 
-          clearTimeout(timeoutId);
-
-          if (!response.ok) {
-            const errData = await response.json().catch(() => ({}));
-            const status = Number(errData.status) || response.status;
-            const cleanServerMsg = unwrapPlainMessage(
-              errData.error,
-              'The transcription service returned an error.'
+        for (let attempt = 0; attempt <= RETRY_DELAYS_SEC.length; attempt++) {
+          if (attempt > 0) {
+            const waitSec = RETRY_DELAYS_SEC[attempt - 1];
+            for (let s = waitSec; s > 0; s--) {
+              setAnalysisStage(`Service busy (status 429/503). Retrying in ${s}s...`);
+              await new Promise((r) => setTimeout(r, 1000));
+            }
+            setAnalysisStage(
+              wavChunks.length > 1
+                ? `Retrying transcription part ${chunkIdx + 1}/${wavChunks.length} (${attempt} of ${RETRY_DELAYS_SEC.length})...`
+                : `Retrying transcription with Gemini (${attempt} of ${RETRY_DELAYS_SEC.length})...`
             );
+          } else {
+            setAnalysisStage(
+              wavChunks.length > 1
+                ? `Transcribing spoken audio verbatim (${chunkIdx + 1}/${wavChunks.length})...`
+                : 'Transcribing spoken audio verbatim with Gemini...'
+            );
+          }
 
-            if (status === 404 && !forceFallbackModel) {
+          const controller = new AbortController();
+          const timeoutId = window.setTimeout(() => controller.abort(), 120000);
+
+          try {
+            const response = await fetch('/api/transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                audioBase64: base64Audio,
+                mimeType: cleanMime,
+                extraFillers: combinedCustomFillers,
+                languageMix: setupOptions.languageMix,
+                useFallback: forceFallbackModel,
+                hasSpeechSignal,
+              }),
+            });
+
+            clearTimeout(timeoutId);
+
+            if (!response.ok) {
+              const errData = await response.json().catch(() => ({}));
+              const status = Number(errData.status) || response.status;
+              const cleanServerMsg = unwrapPlainMessage(
+                errData.error,
+                'The transcription service returned an error.'
+              );
+
+              if (status === 404 && !forceFallbackModel && !errData.usedFallback) {
+                forceFallbackModel = true;
+                attempt -= 1;
+                continue;
+              }
+
+              const isRetryable = status === 503 || status === 429 || status >= 500;
+              if (isRetryable && attempt < RETRY_DELAYS_SEC.length) {
+                // Switch to fallback model chain on the later retry attempts if primary keeps failing
+                if (attempt >= 1) {
+                  forceFallbackModel = true;
+                }
+                continue;
+              }
+
+              throw new StructuredAnalysisError({
+                kind: 'transcription_failed',
+                title: 'Transcription Failed',
+                whatHappened: 'We could not transcribe your recording right now.',
+                nextStep:
+                  'Your audio has been kept. Click "Retry transcription" below to try again.',
+                details: `Status ${status}: ${cleanServerMsg}`,
+              });
+            }
+
+            const data = await response.json();
+            chunkTranscript = (data.transcript || '').trim();
+            chunkWords = Array.isArray(data.words)
+              ? data.words.map((w: TranscriptWord) => ({
+                  ...w,
+                  start: Number((w.start + chunk.offsetSeconds).toFixed(2)),
+                  end: Number((w.end + chunk.offsetSeconds).toFixed(2)),
+                }))
+              : [];
+            chunkSuccess = true;
+            break;
+          } catch (transcribeErr: any) {
+            clearTimeout(timeoutId);
+            if (transcribeErr instanceof StructuredAnalysisError) {
+              lastErrorNotice = transcribeErr.notice;
+              break;
+            }
+            const isTimeoutOrNetwork =
+              transcribeErr?.name === 'AbortError' ||
+              transcribeErr?.message?.toLowerCase().includes('network') ||
+              transcribeErr?.message?.toLowerCase().includes('failed to fetch');
+
+            if (isTimeoutOrNetwork && attempt < 1) {
               forceFallbackModel = true;
-              attempt -= 1;
               continue;
             }
 
-            const isRetryable = status === 503 || status === 429;
-            if (isRetryable && attempt < RETRY_DELAYS_SEC.length) {
-              continue;
+            if (isTimeoutOrNetwork) {
+              lastErrorNotice = {
+                kind: 'slow_network',
+                title: 'Slow or Unstable Network',
+                whatHappened:
+                  'Uploading or transcribing your audio took too long or lost connection.',
+                nextStep:
+                  'Your audio has been kept. Check your connection and click "Retry transcription" below.',
+                details: `Status 408: ${unwrapPlainMessage(transcribeErr?.message, 'Request timed out or network unavailable.')}`,
+              };
+              break;
             }
-
-            throw new StructuredAnalysisError({
+            lastErrorNotice = {
               kind: 'transcription_failed',
               title: 'Transcription Failed',
-              whatHappened: 'We could not transcribe your recording right now.',
+              whatHappened: 'We could not reach the transcription service.',
               nextStep:
                 'Your audio has been kept. Click "Retry transcription" below to try again.',
-              details: `Status ${status}: ${cleanServerMsg}`,
-            });
-          }
-
-          const data = await response.json();
-          transcript = data.transcript || '';
-          words = Array.isArray(data.words) ? data.words : [];
-          transcriptionSuccess = true;
-          break;
-        } catch (transcribeErr: any) {
-          clearTimeout(timeoutId);
-          if (analysisControlRef.current.cancelled) return;
-          if (transcribeErr instanceof StructuredAnalysisError) {
-            lastErrorNotice = transcribeErr.notice;
-            break;
-          }
-          if (
-            transcribeErr?.name === 'AbortError' ||
-            transcribeErr?.message?.toLowerCase().includes('network') ||
-            transcribeErr?.message?.toLowerCase().includes('failed to fetch')
-          ) {
-            lastErrorNotice = {
-              kind: 'slow_network',
-              title: 'Slow or Unstable Network',
-              whatHappened:
-                'Uploading or transcribing your audio took too long or lost connection.',
-              nextStep:
-                'Your audio has been kept. Check your connection and click "Retry transcription" below.',
-              details: `Status 408: ${unwrapPlainMessage(transcribeErr?.message, 'Request timed out or network unavailable.')}`,
+              details: `Status 500: ${unwrapPlainMessage(transcribeErr?.message, 'Unexpected client network error.')}`,
             };
             break;
           }
-          lastErrorNotice = {
+        }
+
+        if (!chunkSuccess) {
+          if (lastErrorNotice) {
+            throw new StructuredAnalysisError(lastErrorNotice);
+          }
+          throw new StructuredAnalysisError({
             kind: 'transcription_failed',
             title: 'Transcription Failed',
-            whatHappened: 'We could not reach the transcription service.',
+            whatHappened: 'Transcription could not be completed after all retries.',
             nextStep:
               'Your audio has been kept. Click "Retry transcription" below to try again.',
-            details: `Status 500: ${unwrapPlainMessage(transcribeErr?.message, 'Unexpected client network error.')}`,
-          };
-          break;
+            details: 'Status 503: Service temporarily unavailable after retries.',
+          });
+        }
+
+        if (chunkTranscript) {
+          transcriptParts.push(chunkTranscript);
+        }
+        if (chunkWords.length > 0) {
+          words = words.concat(chunkWords);
         }
       }
 
-      if (!transcriptionSuccess) {
-        if (lastErrorNotice) {
-          throw new StructuredAnalysisError(lastErrorNotice);
-        }
-        throw new StructuredAnalysisError({
-          kind: 'transcription_failed',
-          title: 'Transcription Failed',
-          whatHappened: 'Transcription could not be completed after all retries.',
-          nextStep:
-            'Your audio has been kept. Click "Retry transcription" below to try again.',
-          details: 'Status 503: Service temporarily unavailable after retries.',
-        });
-      }
-
-      const spokenWords = (transcript || '').match(/\b[a-zA-Z0-9']+\b/g) || [];
+      const transcript = transcriptParts.join(' ').trim();
+      const spokenWords = transcript ? transcript.split(/\s+/).filter(Boolean) : [];
       if (!transcript || spokenWords.length === 0) {
         throw new StructuredAnalysisError({
           kind: 'no_audio_detected',
@@ -953,8 +944,6 @@ export default function App() {
       }
 
       // Step 3: Compute repeatable metrics in code (using Standard or Adaptive targets + custom/language fillers)
-      if (analysisControlRef.current.cancelled) return;
-      setAnalysisStep(3);
       setAnalysisStage('Calculating pace, fillers, repetition & overall score...');
       const realPreviousAttempts = attempts.filter((a) => !a.isDemo);
       const adaptiveResult =
@@ -976,7 +965,6 @@ export default function App() {
       );
 
       // Step 4: Parallel AI Coaching + Personalized Feedback & Clarity/Pronunciation Analysis
-      setAnalysisStep(4);
       setAnalysisStage('Evaluating clarity & generating personalized coaching feedback...');
 
       const weakestCandidates = [
@@ -1021,29 +1009,43 @@ export default function App() {
         suggestions: [],
       };
 
-      const [tipsRes, clarityRes] = await Promise.allSettled([
-        fetch('/api/coaching-tips', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            talkType: effectiveTalkConfig.name,
-            targetDuration: effectiveTalkConfig.targetDurationSeconds,
-            weakestMetrics: weakestCandidates,
-            allMetrics: allMetricsSummary,
-            transcript,
-            coachingStyle: setupOptions.coachingStyle,
+      const postTranscribeController = new AbortController();
+      const postTranscribeTimeout = window.setTimeout(
+        () => postTranscribeController.abort(),
+        25000
+      );
+
+      let tipsRes: PromiseSettledResult<globalThis.Response>;
+      let clarityRes: PromiseSettledResult<globalThis.Response>;
+      try {
+        [tipsRes, clarityRes] = await Promise.allSettled([
+          fetch('/api/coaching-tips', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: postTranscribeController.signal,
+            body: JSON.stringify({
+              talkType: effectiveTalkConfig.name,
+              targetDuration: effectiveTalkConfig.targetDurationSeconds,
+              weakestMetrics: weakestCandidates,
+              allMetrics: allMetricsSummary,
+              transcript,
+              coachingStyle: setupOptions.coachingStyle,
+            }),
           }),
-        }),
-        fetch('/api/analyze-clarity', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            audioBase64: base64Audio,
-            mimeType: cleanMime,
-            transcript,
+          fetch('/api/analyze-clarity', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: postTranscribeController.signal,
+            body: JSON.stringify({
+              audioBase64: firstChunkBase64,
+              mimeType: cleanMime,
+              transcript,
+            }),
           }),
-        }),
-      ]);
+        ]);
+      } finally {
+        clearTimeout(postTranscribeTimeout);
+      }
 
       if (tipsRes.status === 'fulfilled' && tipsRes.value.ok) {
         try {
@@ -1157,7 +1159,6 @@ export default function App() {
         languageMix: setupOptions.languageMix,
         customFillers: setupOptions.customFillers,
         suppressedIssues: Object.keys(suppressedRules),
-        selfFeeling: selfFeelingRef.current || undefined,
       };
 
       const prevAttempt = attempts.length > 0 ? attempts[attempts.length - 1] : null;
@@ -1170,9 +1171,7 @@ export default function App() {
         localAttempt.goalMet = evalRes.met;
       }
 
-      if (analysisControlRef.current.cancelled) return;
       const savedAttempt = await persistAttemptToServer(localAttempt, activePid);
-      if (analysisControlRef.current.cancelled) return;
       setAttempts((prev) => [...prev, savedAttempt]);
       setCurrentAttempt(savedAttempt);
       setCommittedMetricId(null);
@@ -1184,7 +1183,6 @@ export default function App() {
         setAwaitingRevealAttemptId(savedAttempt.id);
       }
     } catch (err: any) {
-      if (analysisControlRef.current.cancelled) return;
       console.error('Speech analysis failed:', err);
       setFailedAudioBlob(audioBlob);
       if (err instanceof StructuredAnalysisError) {
@@ -1385,11 +1383,6 @@ export default function App() {
                   onTryDemo={handleTryDemo}
                   isAnalysing={isAnalysing}
                   analysisStage={analysisStage}
-                  analysisStep={analysisStep}
-                  preliminaryInsights={preliminaryInsights}
-                  selfFeeling={selfFeeling}
-                  onSelectSelfFeeling={handleSelectSelfFeeling}
-                  onCancelAnalysis={handleCancelAnalysis}
                   analysisError={analysisError}
                   onClearError={() => {
                     setAnalysisError(null);

@@ -221,6 +221,7 @@ const getAiClient = () => {
 // Transcription models
 const PRIMARY_MODEL = 'gemini-3.5-transcribe';
 const FALLBACK_MODEL = 'gemini-4-hydrogen';
+const SECONDARY_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 
 interface TranscribeWord {
   word: string;
@@ -245,9 +246,11 @@ function extractCleanApiError(
 
   for (let depth = 0; depth < 3; depth++) {
     const trimmed = rawMsg.trim();
-    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const braceStart = trimmed.indexOf('{');
+    const braceEnd = trimmed.lastIndexOf('}');
+    if (braceStart >= 0 && braceEnd > braceStart) {
       try {
-        const parsed = JSON.parse(trimmed);
+        const parsed = JSON.parse(trimmed.slice(braceStart, braceEnd + 1));
         if (parsed?.error) {
           if (typeof parsed.error.code === 'number' && !numericStatus) {
             numericStatus = parsed.error.code;
@@ -275,6 +278,7 @@ function extractCleanApiError(
     else if (rawMsg.includes('503') || rawMsg.includes('UNAVAILABLE')) numericStatus = 503;
     else if (rawMsg.includes('404') || rawMsg.includes('NOT_FOUND')) numericStatus = 404;
     else if (rawMsg.includes('403') || rawMsg.includes('PERMISSION_DENIED')) numericStatus = 403;
+    else if (rawMsg.includes('413') || rawMsg.includes('PayloadTooLarge')) numericStatus = 413;
     else if (rawMsg.includes('400') || rawMsg.includes('INVALID_ARGUMENT')) numericStatus = 400;
     else numericStatus = 500;
   }
@@ -283,6 +287,52 @@ function extractCleanApiError(
     rawMsg.replace(/\{[\s\S]*\}/g, '').replace(/\s+/g, ' ').trim() || fallbackMessage;
 
   return { status: numericStatus, message: cleanMsg };
+}
+
+function buildEstimatedWords(transcriptText: string): TranscribeWord[] {
+  const splitTokens = transcriptText.trim() ? transcriptText.trim().split(/\s+/) : [];
+  const estDuration = 0.35;
+  return splitTokens.map((token: string, idx: number) => ({
+    word: token,
+    start: Number((idx * estDuration).toFixed(2)),
+    end: Number(((idx + 1) * estDuration).toFixed(2)),
+  }));
+}
+
+function extractResponseText(response: any): string {
+  const direct = typeof response?.text === 'string' ? response.text.trim() : '';
+  if (direct) return direct;
+  const parts = response?.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    const joined = parts
+      .map((p: any) => (typeof p?.text === 'string' ? p.text : ''))
+      .join(' ')
+      .trim();
+    if (joined) return joined;
+  }
+  return '';
+}
+
+async function generateWithFallback<T>(
+  ai: GoogleGenAI,
+  models: string[],
+  callFn: (model: string) => Promise<T>
+): Promise<T> {
+  let lastErr: any;
+  for (const model of models) {
+    try {
+      return await callFn(model);
+    } catch (err: any) {
+      lastErr = err;
+      const info = extractCleanApiError(err, 'Model call failed');
+      console.warn(`Model ${model} failed (${info.status}): ${info.message}`);
+      // Only stop early on auth/invalid key errors; otherwise try next fallback model
+      if (info.status === 401 || info.status === 403) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
 }
 
 async function callTranscribeModel(
@@ -308,73 +358,39 @@ async function callTranscribeModel(
                 transcript: {
                   type: Type.STRING,
                   description:
-                    'Complete verbatim transcript in English preserving all fillers, stammers, and repetitions exactly as uttered.',
-                },
-                words: {
-                  type: Type.ARRAY,
-                  description:
-                    'Verbatim array of all individual words and filler sounds with start and end timestamps in seconds.',
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      word: {
-                        type: Type.STRING,
-                        description: 'The exact spoken word, stammer, or filler sound uttered.',
-                      },
-                      start: {
-                        type: Type.NUMBER,
-                        description: 'Start timestamp in seconds from beginning of audio.',
-                      },
-                      end: {
-                        type: Type.NUMBER,
-                        description: 'End timestamp in seconds from beginning of audio.',
-                      },
-                    },
-                    required: ['word', 'start', 'end'],
-                  },
+                    'Complete verbatim transcript preserving all fillers, stammers, and repetitions exactly as uttered.',
                 },
               },
-              required: ['transcript', 'words'],
+              required: ['transcript'],
             },
           },
         }),
   });
 
-  const rawText = (response.text || '').trim();
+  let rawText = extractResponseText(response);
+  // Strip optional markdown code fences if present
+  if (rawText.startsWith('```')) {
+    rawText = rawText
+      .replace(/^```(?:json|text)?\s*/i, '')
+      .replace(/```$/i, '')
+      .trim();
+  }
+
   try {
     const parsed = JSON.parse(rawText);
-    const parsedTranscript = typeof parsed.transcript === 'string' ? parsed.transcript : '';
-    const parsedWords: TranscribeWord[] = Array.isArray(parsed.words)
+    const parsedTranscript = typeof parsed?.transcript === 'string' ? parsed.transcript.trim() : '';
+    const parsedWords: TranscribeWord[] = Array.isArray(parsed?.words)
       ? parsed.words.map((w: any) => ({
           word: String(w.word || ''),
           start: Number(w.start) || 0,
           end: Number(w.end) || 0,
         }))
-      : [];
+      : buildEstimatedWords(parsedTranscript);
 
-    if (parsedWords.length === 0 && parsedTranscript.trim()) {
-      const splitTokens = parsedTranscript.trim().split(/\s+/);
-      const estDuration = 0.35;
-      splitTokens.forEach((token: string, idx: number) => {
-        parsedWords.push({
-          word: token,
-          start: Number((idx * estDuration).toFixed(2)),
-          end: Number(((idx + 1) * estDuration).toFixed(2)),
-        });
-      });
-    }
-
-    const finalTranscript = parsedTranscript.trim() || parsedWords.map((w) => w.word).join(' ');
+    const finalTranscript = parsedTranscript || parsedWords.map((w) => w.word).join(' ');
     return { transcript: finalTranscript, words: parsedWords };
   } catch {
-    const splitTokens = rawText ? rawText.split(/\s+/) : [];
-    const estDuration = 0.35;
-    const constructedWords: TranscribeWord[] = splitTokens.map((token: string, idx: number) => ({
-      word: token,
-      start: Number((idx * estDuration).toFixed(2)),
-      end: Number(((idx + 1) * estDuration).toFixed(2)),
-    }));
-    return { transcript: rawText, words: constructedWords };
+    return { transcript: rawText, words: buildEstimatedWords(rawText) };
   }
 }
 
@@ -390,9 +406,10 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       extraFillers,
       languageMix,
       useFallback = false,
+      hasSpeechSignal = false,
     } = req.body;
 
-    if (!audioBase64) {
+    if (!audioBase64 || typeof audioBase64 !== 'string') {
       return res.status(400).json({ error: 'No audio data provided', status: 400 });
     }
 
@@ -412,6 +429,8 @@ app.post('/api/transcribe', async (req: Request, res: Response) => {
       cleanMime === 'audio/mpeg'
     ) {
       cleanMime = 'audio/mpeg';
+    } else if (cleanMime === 'audio/wave' || cleanMime === 'audio/x-wav') {
+      cleanMime = 'audio/wav';
     }
 
     const audioPart = {
@@ -441,15 +460,35 @@ CRITICAL SPEECH COACHING INSTRUCTIONS:
 
     try {
       result = await callTranscribeModel(ai, initialModel, audioPart, promptText);
+      // If dedicated transcribe model returned empty despite clear speech energy, verify with fallback model
+      if (!result.transcript.trim() && hasSpeechSignal && initialModel === PRIMARY_MODEL) {
+        try {
+          const fallbackRes = await generateWithFallback(
+            ai,
+            [FALLBACK_MODEL, SECONDARY_FALLBACK_MODEL],
+            (m) => callTranscribeModel(ai, m, audioPart, promptText)
+          );
+          if (fallbackRes.transcript.trim()) {
+            result = fallbackRes;
+          }
+        } catch {
+          // Keep original empty result if fallback fails
+        }
+      }
     } catch (primaryErr: any) {
       const errInfo = extractCleanApiError(primaryErr, 'Transcription request failed.');
+      console.warn(`Transcribe attempt (${initialModel}) failed (${errInfo.status}): ${errInfo.message}`);
 
-      if (!useFallback && errInfo.status === 404) {
-        console.warn(
-          `Primary model (${PRIMARY_MODEL}) returned 404. Switching straight to fallback model (${FALLBACK_MODEL}).`
-        );
+      // Switch straight to fallback chain on 404 or when already retrying in fallback mode
+      if (errInfo.status === 404 || useFallback) {
+        const fallbackChain =
+          initialModel === FALLBACK_MODEL
+            ? [SECONDARY_FALLBACK_MODEL]
+            : [FALLBACK_MODEL, SECONDARY_FALLBACK_MODEL];
         try {
-          result = await callTranscribeModel(ai, FALLBACK_MODEL, audioPart, promptText);
+          result = await generateWithFallback(ai, fallbackChain, (m) =>
+            callTranscribeModel(ai, m, audioPart, promptText)
+          );
         } catch (fallbackErr: any) {
           const fallbackInfo = extractCleanApiError(
             fallbackErr,
@@ -475,10 +514,7 @@ CRITICAL SPEECH COACHING INSTRUCTIONS:
     });
   } catch (error: any) {
     console.error('Transcription error:', error);
-    const info = extractCleanApiError(
-      error,
-      'Failed to transcribe audio.'
-    );
+    const info = extractCleanApiError(error, 'Failed to transcribe audio.');
     return res.status(info.status).json({
       error: info.message,
       status: info.status,
@@ -522,49 +558,54 @@ Evaluate:
 4. "unclearWords": Up to 6 words or short phrases actually present in the transcript that sounded rushed, slurred, mumbled, clipped, or mispronounced in the audio. Return an empty array [] if articulation was clean throughout. Never invent words that are not in the transcript.
 5. "suggestions": 2-3 concrete, practical articulation/pronunciation tips tailored to what you heard in this recording.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: {
-        parts: [
-          audioPart,
-          {
-            text: `Verbatim transcript of this recording:\n"${transcript.slice(0, 4000)}"\n\nEvaluate pronunciation and speech intelligibility accurately.`,
-          },
-        ],
-      },
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            score: { type: Type.INTEGER },
-            intelligibilityLabel: {
-              type: Type.STRING,
-              enum: ['Clear', 'Mostly Clear', 'Needs Clarity'],
-            },
-            summary: { type: Type.STRING },
-            unclearWords: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  word: { type: Type.STRING },
-                  reason: { type: Type.STRING },
-                  suggestion: { type: Type.STRING },
-                },
-                required: ['word', 'reason', 'suggestion'],
+    const response = await generateWithFallback(
+      ai,
+      [FALLBACK_MODEL, SECONDARY_FALLBACK_MODEL],
+      (model) =>
+        ai.models.generateContent({
+          model,
+          contents: {
+            parts: [
+              audioPart,
+              {
+                text: `Verbatim transcript of this recording:\n"${transcript.slice(0, 4000)}"\n\nEvaluate pronunciation and speech intelligibility accurately.`,
               },
-            },
-            suggestions: {
-              type: Type.ARRAY,
-              items: { type: Type.STRING },
+            ],
+          },
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                score: { type: Type.INTEGER },
+                intelligibilityLabel: {
+                  type: Type.STRING,
+                  enum: ['Clear', 'Mostly Clear', 'Needs Clarity'],
+                },
+                summary: { type: Type.STRING },
+                unclearWords: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      word: { type: Type.STRING },
+                      reason: { type: Type.STRING },
+                      suggestion: { type: Type.STRING },
+                    },
+                    required: ['word', 'reason', 'suggestion'],
+                  },
+                },
+                suggestions: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                },
+              },
+              required: ['score', 'intelligibilityLabel', 'summary', 'unclearWords', 'suggestions'],
             },
           },
-          required: ['score', 'intelligibilityLabel', 'summary', 'unclearWords', 'suggestions'],
-        },
-      },
-    });
+        })
+    );
 
     const parsed = JSON.parse(response.text || '{}');
     return res.json({
@@ -577,8 +618,10 @@ Evaluate:
     });
   } catch (error: any) {
     console.error('Clarity analysis error:', error);
-    return res.status(500).json({
-      error: error?.message || 'Speech clarity analysis could not be completed.',
+    const info = extractCleanApiError(error, 'Speech clarity analysis could not be completed.');
+    return res.status(info.status).json({
+      error: info.message,
+      status: info.status,
     });
   }
 });
@@ -652,80 +695,87 @@ ${fullTranscript ? `Actual Presentation Transcript:\n"${fullTranscript}"` : ''}
 
 Generate the 2 targeted coaching tips and the personalized feedback summary.`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            tips: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  metricId: { type: Type.STRING },
-                  issue: { type: Type.STRING },
-                  tip: { type: Type.STRING },
-                  goal: { type: Type.STRING },
-                },
-                required: ['issue', 'tip', 'goal'],
-              },
-            },
-            personalizedFeedback: {
+    const response = await generateWithFallback(
+      ai,
+      [FALLBACK_MODEL, SECONDARY_FALLBACK_MODEL],
+      (model) =>
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema: {
               type: Type.OBJECT,
               properties: {
-                strongestAreas: {
+                tips: {
                   type: Type.ARRAY,
                   items: {
                     type: Type.OBJECT,
                     properties: {
-                      area: { type: Type.STRING },
-                      detail: { type: Type.STRING },
+                      metricId: { type: Type.STRING },
+                      issue: { type: Type.STRING },
+                      tip: { type: Type.STRING },
+                      goal: { type: Type.STRING },
                     },
-                    required: ['area', 'detail'],
+                    required: ['issue', 'tip', 'goal'],
                   },
                 },
-                weakestAreas: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      area: { type: Type.STRING },
-                      detail: { type: Type.STRING },
+                personalizedFeedback: {
+                  type: Type.OBJECT,
+                  properties: {
+                    strongestAreas: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          area: { type: Type.STRING },
+                          detail: { type: Type.STRING },
+                        },
+                        required: ['area', 'detail'],
+                      },
                     },
-                    required: ['area', 'detail'],
-                  },
-                },
-                suggestions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      title: { type: Type.STRING },
-                      action: { type: Type.STRING },
-                      impact: { type: Type.STRING },
+                    weakestAreas: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          area: { type: Type.STRING },
+                          detail: { type: Type.STRING },
+                        },
+                        required: ['area', 'detail'],
+                      },
                     },
-                    required: ['title', 'action', 'impact'],
+                    suggestions: {
+                      type: Type.ARRAY,
+                      items: {
+                        type: Type.OBJECT,
+                        properties: {
+                          title: { type: Type.STRING },
+                          action: { type: Type.STRING },
+                          impact: { type: Type.STRING },
+                        },
+                        required: ['title', 'action', 'impact'],
+                      },
+                    },
                   },
+                  required: ['strongestAreas', 'weakestAreas', 'suggestions'],
                 },
               },
-              required: ['strongestAreas', 'weakestAreas', 'suggestions'],
+              required: ['tips', 'personalizedFeedback'],
             },
           },
-          required: ['tips', 'personalizedFeedback'],
-        },
-      },
-    });
+        })
+    );
 
     const parsed = JSON.parse(response.text || '{"tips":[]}');
     return res.json(parsed);
   } catch (error: any) {
     console.error('Coaching tips error:', error);
-    return res.status(500).json({
-      error: error?.message || 'Failed to generate coaching tips.',
+    const info = extractCleanApiError(error, 'Failed to generate coaching tips.');
+    return res.status(info.status).json({
+      error: info.message,
+      status: info.status,
     });
   }
 });
@@ -756,15 +806,21 @@ CRITICAL RULES:
 - Strictly grounded in the provided moment data. Never invent facts or numbers.
 - If you are unsure or cannot tell from this specific data, reply: "I can't tell from this recording."`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-    });
+    const response = await generateWithFallback(
+      ai,
+      [FALLBACK_MODEL, SECONDARY_FALLBACK_MODEL],
+      (model) =>
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+        })
+    );
 
     return res.json({ reply: (response.text || '').trim() || "I can't tell from this recording." });
   } catch (error: any) {
     console.error('Moment coach error:', error);
-    return res.status(500).json({ error: error?.message || "I can't tell from this recording." });
+    const info = extractCleanApiError(error, "I can't tell from this recording.");
+    return res.status(info.status).json({ error: info.message });
   }
 });
 
@@ -805,15 +861,21 @@ CRITICAL RULES:
 - Strictly grounded in the provided numbers and data. NEVER invent numbers or details not in the data.
 - If unsure or if data cannot answer the question, state: "I can't tell from this recording."`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-    });
+    const response = await generateWithFallback(
+      ai,
+      [FALLBACK_MODEL, SECONDARY_FALLBACK_MODEL],
+      (model) =>
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+        })
+    );
 
     return res.json({ answer: (response.text || '').trim() || "I can't tell from this recording." });
   } catch (error: any) {
     console.error('Ask coach error:', error);
-    return res.status(500).json({ error: error?.message || "I can't tell from this recording." });
+    const info = extractCleanApiError(error, "I can't tell from this recording.");
+    return res.status(info.status).json({ error: info.message });
   }
 });
 
@@ -1152,6 +1214,15 @@ app.patch('/api/attempts/:id/questionnaire', async (req: Request, res: Response)
     console.error('Questionnaire update error:', error);
     return res.status(500).json({ error: 'Failed to save questionnaire answers.' });
   }
+});
+
+// JSON body parse / payload too large error handler for /api/* routes
+app.use((err: any, req: Request, res: Response, next: express.NextFunction) => {
+  if (req.path.startsWith('/api/')) {
+    const info = extractCleanApiError(err, 'Request payload could not be processed.');
+    return res.status(info.status).json({ error: info.message, status: info.status });
+  }
+  return next(err);
 });
 
 // Setup Vite middleware in dev or static files in production
